@@ -76,6 +76,7 @@
   - UX.HideSelfMadeCharts
   - UX.SelectionDetail
   - GameSystem.SongConstantSort
+  - GameSystem.UtageChartSwitch
 
 美化:
   - Fancy.GamePlay.HideHanabi
