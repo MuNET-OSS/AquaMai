@@ -42,6 +42,7 @@ public static class UtageChartSwitch
     public static readonly bool allowSinglePlayerDoubleUtage = true;
 
     private const float LedRefreshInterval = 0.25f;
+    private const float LedErrorLogInterval = 5f;
     private static readonly int[] sideByPlayer = [0, 1];
     private static readonly bool[] readyByPlayer = [false, false];
     private static readonly float[] lastLedRefresh = [-1f, -1f];
@@ -50,6 +51,7 @@ public static class UtageChartSwitch
     private static readonly Color32 ledOff = new(0, 0, 0, 255);
 
     private static int currentMusicId = int.MinValue;
+    private static float lastLedErrorLog = -1f;
 
     private static bool IsDoublePlayerChart(MusicData music)
     {
@@ -95,7 +97,6 @@ public static class UtageChartSwitch
         }
 
         readyByPlayer[index] = true;
-        sideByPlayer[index] = index;
         lastLedRefresh[index] = -1f;
         RefreshReadyLights(index, true);
         return true;
@@ -194,9 +195,14 @@ public static class UtageChartSwitch
 
             ledInterfaces[playerIndex].SetColorButton(buttonIndex, color);
         }
-        catch
+        catch (System.Exception ex)
         {
-            // LED failures must not interrupt music selection.
+            float now = Time.unscaledTime;
+            if (lastLedErrorLog < 0f || now - lastLedErrorLog >= LedErrorLogInterval)
+            {
+                lastLedErrorLog = now;
+                MelonLogger.Warning($"[UtageChartSwitch] Failed to update the button LED: {ex}");
+            }
         }
     }
 
@@ -230,6 +236,7 @@ public static class UtageChartSwitch
         }
     }
 
+    [EnableIf(typeof(UtageChartSwitch), nameof(allowSinglePlayerDoubleUtage))]
     [HarmonyPatch]
     private static class UnlockDoublePlayerUtage
     {
@@ -251,7 +258,7 @@ public static class UtageChartSwitch
         }
     }
 
-    [EnableIf(nameof(allowSinglePlayerDoubleUtage))]
+    [EnableIf(typeof(UtageChartSwitch), nameof(allowSinglePlayerDoubleUtage))]
     [HarmonyPatch]
     private static class AllowSinglePlayerSelection
     {
@@ -288,7 +295,7 @@ public static class UtageChartSwitch
         }
     }
 
-    [EnableIf(nameof(allowSinglePlayerDoubleUtage))]
+    [EnableIf(typeof(UtageChartSwitch), nameof(allowSinglePlayerDoubleUtage))]
     [HarmonyPatch]
     private static class PreserveSinglePlayerSelection
     {
@@ -416,7 +423,7 @@ public static class UtageChartSwitch
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(MenuSelectSequence), nameof(MenuSelectSequence.Update))]
-        private static bool PreUpdate(MenuSelectSequence __instance, ref bool __result)
+        private static bool PreUpdate(MenuSelectSequence __instance)
         {
             try
             {
@@ -474,7 +481,7 @@ public static class UtageChartSwitch
                     side == 0 ? Locale.UtageChartSwitchedTo1P : Locale.UtageChartSwitchedTo2P);
                 SoundManager.PlaySE(Mai2.Mai2Cue.Cue.SE_SYS_CURSOR, playerIndex);
 
-                __result = false;
+                // Consume the switch input so the base Update does not process it again.
                 return false;
             }
             catch (System.Exception ex)
@@ -518,7 +525,7 @@ public static class UtageChartSwitch
         }
     }
 
-    [EnableIf(nameof(allowSinglePlayerDoubleUtage))]
+    [EnableIf(typeof(UtageChartSwitch), nameof(allowSinglePlayerDoubleUtage))]
     [HarmonyPatch]
     private static class UnlockSinglePlayerCards
     {
