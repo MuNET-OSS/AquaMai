@@ -60,7 +60,8 @@ public class QuickSkip
         {
             var userData = ____userData[i];
             if (userData == null || !userData.IsEntry) continue;
-            if (!Singleton<GamePlayManager>.Instance.GetGameScore(i).IsTrackSkip) return true;
+        var gameScore = Singleton<GamePlayManager>.Instance.GetGameScore(i);
+        if (gameScore == null || !gameScore.IsTrackSkip) return true;
         }
 
         Traverse.Create(__instance).Method("ToNextCheck").GetValue();
