@@ -22,6 +22,14 @@ namespace AquaMai.Mods.Tweaks.TimeSaving;
 [EnableGameVersion(23000)]
 public class EntryToMusicSelection
 {
+    [ConfigEntry(name: "保留跑图地区选择", zh: "快捷登录时先选择跑图地区，再进入选歌。全游客仍直接选歌。", en: "Keep the region selection screen before song selection when using this shortcut. Guests skip it.")]
+    private static readonly bool keepRegionSelect = false;
+
+    public static void OnBeforePatch(HarmonyLib.Harmony h)
+    {
+        if (keepRegionSelect) QuickEntryRegionRoute.Install(h);
+    }
+
     [ConfigEntry(name: "仅游客模式", zh: "仅在游客模式启用", en: "Enable only in Guest Mode")]
     private static readonly bool enableOnlyInGuestMode = false;
     /*
@@ -39,10 +47,12 @@ public class EntryToMusicSelection
             var userDatas = ((int[])[0, 1]).Select(i => Singleton<UserDataManager>.Instance.GetUserData(i));
             if (!userDatas.All(it => it.IsGuest())) return true;
         }
+        if (keepRegionSelect && QuickEntryRegionRoute.NeedsNativeEntry()) return true;
         Shim.Set_GameManager_IsNormalMode(true);
         Shim.SetMaxTrack();
-        SharedInstances.GameMainObject.StartCoroutine(GraduallyIncreaseHeadphoneVolumeCoroutine());
-        ___container.processManager.AddProcess(new MusicSelectProcess(___container));
+        var next = QuickEntryRegionRoute.EntryDestination(___container, keepRegionSelect);
+        if (next is MusicSelectProcess) SharedInstances.GameMainObject.StartCoroutine(GraduallyIncreaseHeadphoneVolumeCoroutine());
+        ___container.processManager.AddProcess(next);
         ___container.processManager.ReleaseProcess(__instance);
         return false;
     }

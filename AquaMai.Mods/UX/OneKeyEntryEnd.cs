@@ -22,6 +22,14 @@ namespace AquaMai.Mods.UX;
 [EnableGameVersion(23000)]
 public class OneKeyEntryEnd
 {
+    [ConfigEntry(name: "保留跑图地区选择", zh: "快捷登录时先选择跑图地区，再进入选歌。全游客仍直接选歌。", en: "Keep the region selection screen before song selection when using this shortcut. Guests skip it.")]
+    private static readonly bool keepRegionSelect = false;
+
+    public static void OnBeforePatch(HarmonyLib.Harmony h)
+    {
+        if (keepRegionSelect) QuickEntryRegionRoute.Install(h);
+    }
+
     [ConfigEntry(name: "按键")]
     public static readonly KeyCodeOrName key = KeyCodeOrName.Service;
 
@@ -50,6 +58,7 @@ public class OneKeyEntryEnd
         var processList = traverse.Field("_processList").GetValue<LinkedList<ProcessManager.ProcessControle>>();
 
         ProcessBase processToRelease = null;
+        bool beforeRegion = false;
 
         foreach (ProcessManager.ProcessControle process in processList)
         {
@@ -61,7 +70,20 @@ public class OneKeyEntryEnd
                 // After login
                 case "Process.ModeSelect.ModeSelectProcess":
                 case "Process.LoginBonus.LoginBonusProcess":
+                    if (keepRegionSelect && QuickEntryRegionRoute.NeedsNativeEntry()) return;
+                    beforeRegion = true;
+                    Shim.Set_GameManager_IsNormalMode(true);
+                    processToRelease = process.Process;
+                    break;
                 case "Process.RegionalSelectProcess":
+                    if (keepRegionSelect)
+                    {
+                        // Stay on the current map page instead of selecting or restarting it for the player.
+                        if (!QuickEntryRegionRoute.NeedsNativeEntry() && process.Process is RegionalSelectProcess region)
+                            QuickEntryRegionRoute.Mark(region);
+                        return;
+                    }
+                    goto case "Process.CharacterSelectProces";
                 case "Process.CharacterSelectProcess":
                 // Typo in Assembly-CSharp
                 case "Process.CharacterSelectProces":
@@ -96,7 +118,7 @@ public class OneKeyEntryEnd
             // 将 CreditController 移动到副屏
             SharedInstances.ProcessDataContainer.processManager.SendMessage(new Message(ProcessType.CommonProcess, CommonProcess.MessageID_CreditSub));
             SharedInstances.ProcessDataContainer.processManager.AddProcess(new FadeProcess(SharedInstances.ProcessDataContainer, processToRelease,
-                new MusicSelectProcess(SharedInstances.ProcessDataContainer)));
+                QuickEntryRegionRoute.EntryDestination(SharedInstances.ProcessDataContainer, keepRegionSelect && beforeRegion)));
         }
     }
     
