@@ -2,12 +2,10 @@ using System.Collections.Generic;
 using System.Reflection;
 using AquaMai.Config.Attributes;
 using HarmonyLib;
-using MAI2.Util;
 using Manager;
 using Monitor;
 using Process;
 using UnityEngine;
-using AquaMai.Mods.GameSettings;
 
 namespace AquaMai.Mods.Utils;
 
@@ -51,7 +49,7 @@ public class UnstableRate
         new() { windowStart = 3, windowEnd = 6, color = new Color(1.000f, 0.078f, 0.576f) },  // Great (#ff1493)
         new() { windowStart = 6, windowEnd = 9, color = new Color(0.000f, 0.502f, 0.000f) },  // Good (#008000)
     ];
-    private static readonly Timing Miss = new() { windowStart = 999, windowEnd = 999, color = Color.grey };
+    // The horizontal bands are a normal TAP timing reference, not a universal judgment table.
     private static readonly Material LineMaterial = new(Shader.Find("Sprites/Default"));
 
     private static GameObject[] baseObjects = new GameObject[2];
@@ -78,29 +76,32 @@ public class UnstableRate
 
     [HarmonyPostfix]
     [HarmonyPatch(typeof(NoteBase), "Judge")]
-    public static void OnJudge(NoteBase __instance, float ___JudgeTimingDiffMsec)
+    public static void OnJudge(NoteBase __instance, bool __result, float ___JudgeTimingDiffMsec, NoteJudge.EJudgeType ___JudgeType)
     {
-        if (displayType[__instance.MonitorId] == 0) return;
+        if (!__result) return;
+        // Only EX button taps (including EX BREAK TAP) use a centered marker. TOUCH has
+        // its own window, and a Critical result on an ordinary note is not an EX flag.
+        bool center = ___JudgeType == NoteJudge.EJudgeType.ExTap &&
+            (__instance is TapNote || (__instance is BreakNote && __instance is not BreakStarNote));
+        DrawHit(__instance, center ? 0f : ___JudgeTimingDiffMsec, __instance.GetJudgeResult());
+    }
 
-        // How many milliseconds early or late the player hit
-        var msec = ___JudgeTimingDiffMsec;
-
-        // Account for the offset
-        var optionJudgeTiming = Singleton<GamePlayManager>.Instance.GetGameScore(__instance.MonitorId).UserOption.GetJudgeTimingFrame();
-        msec -= optionJudgeTiming * TimingBin;
-
-        // Account for the mod adjustment B judgement offset
-        double modAdjustB = __instance.MonitorId == 0 ? JudgeAdjust.b_1P : JudgeAdjust.b_2P;
-        msec += (float)(modAdjustB * TimingBin);
-
-        // Don't process misses
-        var timing = GetTiming(msec);
-        if (timing.windowStart == Miss.windowStart)
+    private static void DrawHit(NoteBase note, float msec, NoteJudge.ETiming result)
+    {
+        if (displayType[note.MonitorId] == 0) return;
+        // 1.70 passes JudgeTimingDiffMsec by ref to NoteJudge.GetJudgeTiming. The returned
+        // field already uses the calibrated timing center; do not apply either B offset again.
+        int band = NoteJudge.ConvertJudge(result) switch
         {
-            return;
-        }
-
-        var pool = linePools[__instance.MonitorId];
+            NoteJudge.JudgeBox.Critical => 0,
+            NoteJudge.JudgeBox.Perfect => 1,
+            NoteJudge.JudgeBox.Great => 2,
+            NoteJudge.JudgeBox.Good => 3,
+            _ => -1
+        };
+        if (band < 0) return;
+        var timing = Timings[band];
+        var pool = linePools[note.MonitorId];
         if (pool == null)
         {
             return;
@@ -125,10 +126,10 @@ public class UnstableRate
 
     [HarmonyPostfix]
     [HarmonyPatch(typeof(HoldNote), "JudgeHoldHead")]
-    public static void OnJudgeHold(HoldNote __instance, float ___JudgeTimingDiffMsec)
+    public static void OnJudgeHold(HoldNote __instance, bool __result, float ___JudgeTimingDiffMsec)
     {
-        // The calculations are the same for the hold note heads
-        OnJudge(__instance, ___JudgeTimingDiffMsec);
+        // The head has its own result; the combined hold judgment comes later.
+        if (__result) DrawHit(__instance, ___JudgeTimingDiffMsec, __instance.GetJudgeHeadResult());
     }
 
     private static void SetupBaseline(GameObject go)
@@ -178,25 +179,6 @@ public class UnstableRate
         line.numCapVertices = flatCaps ? 0 : 6;
 
         return line;
-    }
-
-    private static Timing GetTiming(float msec)
-    {
-        // Convert from milliseconds to multiples of TimingBin, the same unit used in
-        // the lookup table.
-        var hitTime = Mathf.Abs(msec) / TimingBin;
-
-        // Search the timing interval that the hit lands in
-        foreach (var timing in Timings)
-        {
-            // Using >= and < just like NoteJudge
-            if (hitTime >= timing.windowStart && hitTime < timing.windowEnd)
-            {
-                return timing;
-            }
-        }
-
-        return Miss;
     }
 
     private class LinePool
