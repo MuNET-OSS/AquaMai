@@ -40,13 +40,29 @@ public class QuickSkip
         Traverse.Create(__instance).Method("PlayAnim").GetValue();
     }
 
+    // 完美挑战和强制失败的段位认定在血量归零时，游戏内部也会设置 IsTrackSkip 触发关闸，不应视为玩家主动跳关
+    private static bool IsLifeZeroFailure(GameScoreList gameScore)
+    {
+        return gameScore.Life == 0 && (gameScore.IsChallenge || (gameScore.IsCourse && gameScore.IsCourseForceFail));
+    }
+
     [HarmonyPostfix]
     [HarmonyPatch(typeof(GameProcess), "IsTrackSkipWaitEnd")]
     [EnableIf(nameof(quickerSkip))]
     public static void IsTrackSkipWaitEndPostfix(Stopwatch ____trackSkipWait, ref bool __result)
     {
         // 原方法仅在 IsTrackSkip() 为 true 后才会启动 _trackSkipWait，复用其运行状态即可避免每帧重复判断
-        if (!__result && ____trackSkipWait.IsRunning) __result = true;
+        if (__result || !____trackSkipWait.IsRunning) return;
+
+        for (var i = 0; i < 2; i++)
+        {
+            var userData = Singleton<UserDataManager>.Instance.GetUserData(i);
+            if (userData == null || !userData.IsEntry) continue;
+            var gameScore = Singleton<GamePlayManager>.Instance.GetGameScore(i);
+            if (gameScore != null && IsLifeZeroFailure(gameScore)) return;
+        }
+
+        __result = true;
     }
 
     [HarmonyPrefix]
@@ -56,14 +72,18 @@ public class QuickSkip
     {
         if (____sequence != ResultProcess.ResultSequence.Init) return true;
 
-        // Every entered player must have skipped
+        var hasEntry = false;
+        // 所有已入场玩家均为主动跳关时才跳过结算画面
         for (var i = 0; i < ____userData.Length; i++)
         {
             var userData = ____userData[i];
             if (userData == null || !userData.IsEntry) continue;
-        var gameScore = Singleton<GamePlayManager>.Instance.GetGameScore(i);
-        if (gameScore == null || !gameScore.IsTrackSkip) return true;
+            hasEntry = true;
+            var gameScore = Singleton<GamePlayManager>.Instance.GetGameScore(i);
+            if (gameScore == null || !gameScore.IsTrackSkip || IsLifeZeroFailure(gameScore)) return true;
         }
+
+        if (!hasEntry) return true;
 
         Traverse.Create(__instance).Method("ToNextCheck").GetValue();
         return false;
