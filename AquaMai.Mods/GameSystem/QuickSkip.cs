@@ -4,7 +4,7 @@ using HarmonyLib;
 using MAI2.Util;
 using Manager;
 using Process;
-using System;
+using System.Diagnostics;
 
 namespace AquaMai.Mods.GameSystem;
 
@@ -40,16 +40,13 @@ public class QuickSkip
         Traverse.Create(__instance).Method("PlayAnim").GetValue();
     }
 
-    // Cache the method to avoid a reflection every frame
-    private static readonly Func<GameProcess, bool> _isTrackSkip =
-        AccessTools.MethodDelegate<Func<GameProcess, bool>>(AccessTools.Method(typeof(GameProcess), "IsTrackSkip"));
-
     [HarmonyPostfix]
     [HarmonyPatch(typeof(GameProcess), "IsTrackSkipWaitEnd")]
     [EnableIf(nameof(quickerSkip))]
-    public static void IsTrackSkipWaitEndPostfix(GameProcess __instance, ref bool __result)
+    public static void IsTrackSkipWaitEndPostfix(Stopwatch ____trackSkipWait, ref bool __result)
     {
-        if (!__result) __result = _isTrackSkip(__instance);
+        // 原方法仅在 IsTrackSkip() 为 true 后才会启动 _trackSkipWait，复用其运行状态即可避免每帧重复判断
+        if (!__result && ____trackSkipWait.IsRunning) __result = true;
     }
 
     [HarmonyPrefix]
