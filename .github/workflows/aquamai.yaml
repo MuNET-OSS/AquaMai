@@ -152,14 +152,35 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           GIT_DESCRIBE: ${{ needs.build.outputs.git_describe }}
           COMMIT_MESSAGE: ${{ github.event.head_commit.message || '' }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
         run: |
           $Uri = "https://api.telegram.org/bot$env:TELEGRAM_BOT_TOKEN/sendMediaGroup"
-          $GitDescribe = $env:GIT_DESCRIBE
-          $CommitMessage = $env:COMMIT_MESSAGE
+          $GitDescribe = [string]$env:GIT_DESCRIBE
+          $CommitMessage = ([string]$env:COMMIT_MESSAGE -replace "\r\n", "`n").Trim()
+          $Caption = if ($CommitMessage) { "$GitDescribe`n$CommitMessage" } else { "$GitDescribe" }
+          $MaxCaptionLength = 1024
+          # Telegram sendMediaGroup caption 上限为 1024 字符，超长时保留完整行与提交链接并避开 UTF-16 代理对
+          if ($Caption.Length -gt $MaxCaptionLength) {
+            $Suffix = if ($env:COMMIT_URL) { "`n...`n$($env:COMMIT_URL)" } else { "`n..." }
+            if ($Suffix.Length -ge $MaxCaptionLength) {
+              $Suffix = "..."
+            }
+            $MaxBodyLength = $MaxCaptionLength - $Suffix.Length
+            $CutLength = $MaxBodyLength
+            if ($CutLength -gt 0 -and [char]::IsHighSurrogate($Caption[$CutLength - 1])) {
+              $CutLength--
+            }
+            $Truncated = $Caption.Substring(0, $CutLength)
+            $LastNewline = $Truncated.LastIndexOf("`n")
+            if ($LastNewline -gt [int]($MaxBodyLength * 0.7)) {
+              $Truncated = $Truncated.Substring(0, $LastNewline)
+            }
+            $Caption = $Truncated.TrimEnd() + $Suffix
+          }
           $Form = @{
             chat_id = "-1002231087502"
             media = @(
-              @{ type = "document"; media = "attach://aquamai_main"; caption = "$GitDescribe`n$CommitMessage" },
+              @{ type = "document"; media = "attach://aquamai_main"; caption = $Caption },
               @{ type = "document"; media = "attach://aquamai_zh" }
               @{ type = "document"; media = "attach://aquamai_en" }
             ) | ConvertTo-Json
