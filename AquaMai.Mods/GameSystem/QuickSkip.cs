@@ -9,21 +9,21 @@ using System.Diagnostics;
 namespace AquaMai.Mods.GameSystem;
 
 [ConfigSection(
-    name: "快速跳过曲目",
+    name: "快速跳关",
     en: "Reduce the delay of track skip.",
-    zh: "缩短曲目跳转的延迟")]
+    zh: "缩短跳过曲目所需的长按和等待时间")]
 public class QuickSkip
 {
     [ConfigEntry(
-        name: "更快的跳过",
+        name: "更快触发",
         en: "Make track skip faster.",
-        zh: "加快曲目跳转速度")]
+        zh: "将长按时间修改为 0.5 秒，并跳过结束后的等待时间")]
     private static readonly bool quickerSkip = true;
 
     [ConfigEntry(
         name: "跳过结算画面",
         en: "Skip the result screen after a track skip.",
-        zh: "跳过曲目后直接跳过结算画面")]
+        zh: "跳关后直接跳过结算画面")]
     private static readonly bool noResult = false;
 
     [HarmonyPostfix]
