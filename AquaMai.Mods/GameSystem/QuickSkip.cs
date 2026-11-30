@@ -29,11 +29,15 @@ public class QuickSkip
     [HarmonyPostfix]
     [HarmonyPatch(typeof(Monitor.TrackSkip), "Execute")]
     [EnableIf(nameof(quickerSkip))]
-    public static void TrackSkipExecutePostfix(double ____pushTimer, int ____monitorIndex, ref bool ____execTrackSkip)
+    public static void TrackSkipExecutePostfix(Monitor.TrackSkip __instance, double ____pushTimer, int ____monitorIndex, ref bool ____execTrackSkip, ref int ____pushPhase)
     {
         if (____execTrackSkip || ____pushTimer < 500) return;
         Singleton<GamePlayManager>.Instance.SetTrackSkipFlag(____monitorIndex);
         ____execTrackSkip = true;
+        // 避免 GameProcess 因 _pushPhase == 0 弹出倒计时窗口并在双人单侧跳关时永久残留
+        ____pushPhase = -1;
+        // 原方法仅在长按满 3.5 秒触发时才会调用 PlayAnim，这里需补调以正常播放跳关动画与音效
+        Traverse.Create(__instance).Method("PlayAnim").GetValue();
     }
 
     // Cache the method to avoid a reflection every frame
