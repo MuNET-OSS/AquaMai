@@ -16,7 +16,7 @@ namespace AquaMai.Mods.GameSystem.AdxHidInput;
 /// 两个方向：
 ///  - 上行：8 字节输入报告（touch[6] + buttons + ext_buttons），
 ///    bulk 是字节流，一次 Read 可能返回多笔报告的拼接，必须按 8 字节重组。
-///  - 下行：从游戏的串口发送层抓取原始 SEGA 灯板包并原样转发，fade 交给板子插值，
+///  - 下行：从 BoardCtrlBase.SendForceCommand 抓取 IoCtrl 已组好的原始 SEGA 灯板包并原样转发，fade 交给板子插值，
 ///    因此与真机行为一致；并通过 0x3A 扩展命令同步顶灯（Billboard）RGB；
 ///    静止时用 GetBoardStatus(0xF1) 保活，避免固件 LED_CONTROL_TIMEOUT_MS(5s) 超时后回落到 idle 灯效。
 /// </summary>
@@ -216,7 +216,7 @@ public sealed class NproDevice : IDisposable
         }
     }
 
-    /// <summary>转发游戏串口层已经组好的灯板请求。</summary>
+    /// <summary>转发 IoCtrl / BoardCtrlBase 已经组好的灯板请求。</summary>
     public void SendLedPacket(Packet packet)
     {
         if (packet == null || packet.Count < 6 || packet[0] != Sync) return;

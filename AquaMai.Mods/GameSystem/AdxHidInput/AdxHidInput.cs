@@ -789,7 +789,7 @@ public class AdxHidInput
     }
 
     /// <summary>
-    /// NPro 的灯光接管：在串口发送层转发游戏的原始 SEGA 灯板帧。
+    /// NPro 的灯光接管：在 BoardCtrlBase.SendForceCommand 拦截并转发游戏的原始 SEGA 灯板帧。
     ///
     /// 组包与游戏 IoCtrl 完全一致，fade 仍由板子插值，因此视觉行为与真机 1:1；
     /// mod 只负责"有个东西在发"，从而避免游戏静置时 LED 通道静默、固件 5s 超时
@@ -802,49 +802,34 @@ public class AdxHidInput
     [HarmonyPatch]
     public static class NproLedPatches
     {
-        private static readonly FieldInfo ControlHostField = AccessTools.Field(typeof(Bd15070_4Control), "_host");
-        private static readonly FieldInfo RequestQueueField = AccessTools.Field(typeof(Host), "_reqPacketQueue");
-        private static readonly FieldInfo SendQueueField = AccessTools.Field(typeof(Host), "_sendPacketQueue");
-        private static readonly FieldInfo WriteBufferField = AccessTools.Field(typeof(Host), "_writeBuffer");
-        private static readonly ConcurrentDictionary<Host, int> hostPlayers = new();
+        private static readonly FieldInfo ControlBoardField = AccessTools.Field(typeof(Bd15070_4Control), "_board");
+        private static readonly ConcurrentDictionary<BoardCtrlBase, int> boardCtrlPlayers = new();
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(Bd15070_4Control), MethodType.Constructor, typeof(string), typeof(int))]
         public static void PostControlConstructor(Bd15070_4Control __instance, int index)
         {
             if (index < 0 || index > 1) return;
-            if (ControlHostField.GetValue(__instance) is Host host)
+            if (ControlBoardField?.GetValue(__instance) is BoardBase board && board.GetCtrlBase() is { } ctrl)
             {
-                hostPlayers[host] = index;
+                boardCtrlPlayers[ctrl] = index;
             }
         }
 
         [HarmonyPrefix]
-        [HarmonyPatch(typeof(Host), "_send")]
-        public static void PreHostSend(Host __instance)
+        [HarmonyPatch(typeof(BoardCtrlBase), nameof(BoardCtrlBase.SendForceCommand))]
+        public static bool PreSendForceCommand(BoardCtrlBase __instance, CommandBase cmd)
         {
-            if (!hostPlayers.TryGetValue(__instance, out var p)) return;
-            if (deviceKind[p] != DeviceKind.Npro) return;
+            if (!boardCtrlPlayers.TryGetValue(__instance, out var p)) return true;
+            if (deviceKind[p] != DeviceKind.Npro) return true;
 
-            var npro = nproDevice[p];
-            if (npro == null) return;
-
-            // 续写上一帧时包已经转发过，避免部分写重试造成重复。
-            var writeBuffer = (Packet)WriteBufferField.GetValue(__instance);
-            if (writeBuffer.Count > 0) return;
-
-            var requestQueue = (BoardCtrlBase.PacketQueue)RequestQueueField.GetValue(__instance);
-            var sendQueue = (BoardCtrlBase.PacketQueue)SendQueueField.GetValue(__instance);
-            var packet = sendQueue.Count > 0
-                ? sendQueue.Peek()
-                : requestQueue.Count > 0
-                    ? requestQueue.Peek()
-                    : null;
-
-            if (packet != null)
+            var npro = Volatile.Read(ref nproDevice[p]);
+            if (npro != null && cmd != null)
             {
-                npro.SendLedPacket(packet);
+                npro.SendLedPacket(cmd.GetReq());
             }
+
+            return false;
         }
     }
 
