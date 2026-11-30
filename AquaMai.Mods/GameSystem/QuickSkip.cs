@@ -18,7 +18,7 @@ public class QuickSkip
         name: "更快的跳过",
         en: "Make track skip faster.",
         zh: "加快曲目跳转速度")]
-    private static readonly bool quickerSkip = false;
+    private static readonly bool quickerSkip = true;
 
     [ConfigEntry(
         name: "跳过结算画面",
