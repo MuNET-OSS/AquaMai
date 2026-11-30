@@ -76,9 +76,14 @@ public class UnstableRate
 
     [HarmonyPostfix]
     [HarmonyPatch(typeof(NoteBase), "Judge")]
-    public static void OnJudge(NoteBase __instance, bool __result, float ___JudgeTimingDiffMsec)
+    public static void OnJudge(NoteBase __instance, bool __result, float ___JudgeTimingDiffMsec, NoteJudge.EJudgeType ___JudgeType)
     {
-        if (__result) DrawHit(__instance, ___JudgeTimingDiffMsec, __instance.GetJudgeResult());
+        if (!__result) return;
+        // Only EX button taps (including EX BREAK TAP) use a centered marker. TOUCH has
+        // its own window, and a Critical result on an ordinary note is not an EX flag.
+        bool center = ___JudgeType == NoteJudge.EJudgeType.ExTap &&
+            (__instance is TapNote || (__instance is BreakNote && __instance is not BreakStarNote));
+        DrawHit(__instance, center ? 0f : ___JudgeTimingDiffMsec, __instance.GetJudgeResult());
     }
 
     private static void DrawHit(NoteBase note, float msec, NoteJudge.ETiming result)
