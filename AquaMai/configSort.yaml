@@ -4,6 +4,7 @@
   - GameSystem.EnableFreedomMode
   - GameSystem.DisableTimeout
   - GameSystem.QuickRetry
+  - GameSystem.QuickSkip
   - UX.OneKeyEntryEnd
   - UX.OneKeyRetrySkip
   - GameSystem.TouchToButtonInput
