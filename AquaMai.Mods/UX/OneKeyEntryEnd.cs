@@ -22,6 +22,9 @@ namespace AquaMai.Mods.UX;
 [EnableGameVersion(23000)]
 public class OneKeyEntryEnd
 {
+    [ConfigEntry(name: "保留跑图区域选择", zh: "启用后将跳转到区域选择而不是选曲界面", en: "Jump only to region selection")]
+    public static readonly bool keepRegionSelect = false;
+
     [ConfigEntry(name: "按键")]
     public static readonly KeyCodeOrName key = KeyCodeOrName.Service;
 
@@ -61,11 +64,17 @@ public class OneKeyEntryEnd
                 // After login
                 case "Process.ModeSelect.ModeSelectProcess":
                 case "Process.LoginBonus.LoginBonusProcess":
+                    if (keepRegionSelect && QuickEntryRegionRoute.IsSpecialMode()) return;
+                    Shim.Set_GameManager_IsNormalMode(true);
+                    processToRelease = process.Process;
+                    break;
                 case "Process.RegionalSelectProcess":
                 case "Process.CharacterSelectProcess":
                 // Typo in Assembly-CSharp
                 case "Process.CharacterSelectProces":
                 case "Process.TicketSelect.TicketSelectProcess":
+                    // Once at or past the region page, let its own confirm buttons handle entry.
+                    if (keepRegionSelect) return;
                     Shim.Set_GameManager_IsNormalMode(true);
                     processToRelease = process.Process;
                     break;
@@ -96,7 +105,7 @@ public class OneKeyEntryEnd
             // 将 CreditController 移动到副屏
             SharedInstances.ProcessDataContainer.processManager.SendMessage(new Message(ProcessType.CommonProcess, CommonProcess.MessageID_CreditSub));
             SharedInstances.ProcessDataContainer.processManager.AddProcess(new FadeProcess(SharedInstances.ProcessDataContainer, processToRelease,
-                new MusicSelectProcess(SharedInstances.ProcessDataContainer)));
+                QuickEntryRegionRoute.EntryDestination(SharedInstances.ProcessDataContainer, keepRegionSelect)));
         }
     }
     
