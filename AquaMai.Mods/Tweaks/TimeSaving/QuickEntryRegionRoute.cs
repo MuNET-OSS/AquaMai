@@ -4,9 +4,10 @@ using Process;
 
 namespace AquaMai.Mods.Tweaks.TimeSaving;
 
+// 用于快速跳过（EntryToMusicSelection / OneKeyEntryEnd）的保留区域选择逻辑
 internal static class QuickEntryRegionRoute
 {
-    internal static bool NeedsNativeEntry()
+    internal static bool IsSpecialMode()
     {
         if (GameManager.IsCourseMode || GameManager.IsFreedomMode || GameManager.IsGotoPhotoShoot) return true;
         for (int side = 0; side < 2; ++side)

@@ -22,7 +22,7 @@ namespace AquaMai.Mods.UX;
 [EnableGameVersion(23000)]
 public class OneKeyEntryEnd
 {
-    [ConfigEntry(name: "保留跑图地区选择", zh: "快捷登录只跳到跑图地区页；确认地区、选择旅行伙伴和后续流程由游戏照常处理。全游客仍直接选歌。", en: "Jump only to region selection, then resume normal entry including travelling partners. All-guest sessions still go to music select.")]
+    [ConfigEntry(name: "保留跑图区域选择", zh: "启用后将跳转到区域选择而不是选曲界面", en: "Jump only to region selection")]
     public static readonly bool keepRegionSelect = false;
 
     [ConfigEntry(name: "按键")]
@@ -64,7 +64,7 @@ public class OneKeyEntryEnd
                 // After login
                 case "Process.ModeSelect.ModeSelectProcess":
                 case "Process.LoginBonus.LoginBonusProcess":
-                    if (keepRegionSelect && QuickEntryRegionRoute.NeedsNativeEntry()) return;
+                    if (keepRegionSelect && QuickEntryRegionRoute.IsSpecialMode()) return;
                     Shim.Set_GameManager_IsNormalMode(true);
                     processToRelease = process.Process;
                     break;

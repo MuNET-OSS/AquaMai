@@ -22,7 +22,7 @@ namespace AquaMai.Mods.Tweaks.TimeSaving;
 [EnableGameVersion(23000)]
 public class EntryToMusicSelection
 {
-    [ConfigEntry(name: "保留跑图地区选择", zh: "快捷登录只跳到跑图地区页；确认地区、选择旅行伙伴和后续流程由游戏照常处理。全游客仍直接选歌。", en: "Jump only to region selection, then resume normal entry including travelling partners. All-guest sessions still go to music select.")]
+    [ConfigEntry(name: "保留跑图区域选择", zh: "启用后将跳转到区域选择而不是选曲界面", en: "Jump only to region selection")]
     public static readonly bool keepRegionSelect = false;
 
     [ConfigEntry(name: "仅游客模式", zh: "仅在游客模式启用", en: "Enable only in Guest Mode")]
@@ -42,7 +42,7 @@ public class EntryToMusicSelection
             var userDatas = ((int[])[0, 1]).Select(i => Singleton<UserDataManager>.Instance.GetUserData(i));
             if (!userDatas.All(it => it.IsGuest())) return true;
         }
-        if (keepRegionSelect && QuickEntryRegionRoute.NeedsNativeEntry()) return true;
+        if (keepRegionSelect && QuickEntryRegionRoute.IsSpecialMode()) return true;
         Shim.Set_GameManager_IsNormalMode(true);
         Shim.SetMaxTrack();
         var next = QuickEntryRegionRoute.EntryDestination(___container, keepRegionSelect);
