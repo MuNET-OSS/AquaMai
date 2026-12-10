@@ -122,10 +122,17 @@ internal sealed class FlTouchDevice(int playerNo, string locationPath) : Exclusi
             throw new InvalidOperationException("FLTouch multiple input mode setup failed");
         }
 
-        var detected = DetectReportLayout(device, out _);
+        var detected = DetectReportLayout(device, out var detectDetail);
         lock (reportLock)
         {
             SetReportLayout(detected);
+        }
+
+        if (ExclusiveTouchDiagnostics.Enabled)
+        {
+            ExclusiveTouchDiagnostics.Log(
+                "FL player={0} layout={1} slotSize={2} slotsPerReport={3} detail={4}",
+                PlayerNo + 1, detected, slotSize, slotsPerReport, detectDetail);
         }
     }
 
@@ -543,6 +550,7 @@ internal sealed class FlTouchDevice(int playerNo, string locationPath) : Exclusi
         for (int i = 0; i < take; i++)
         {
             var index = SlotStart + i * slotSize;
+            byte status = data[index];
             var fingerId = data[index + 1];
             ushort x = BitConverter.ToUInt16(data, index + 2);
             ushort y = BitConverter.ToUInt16(data, index + 4);
@@ -557,17 +565,21 @@ internal sealed class FlTouchDevice(int playerNo, string locationPath) : Exclusi
                 // Tip Switch 位只在 07 出现。用面积判定比等 Tip Switch 早一帧
                 // （4~8ms），抬起时面积归零和 Tip Switch 清零在同一帧，没有区别
                 isPressed = w > 0 || h > 0;
+                if (diagnosticsEnabled)
+                {
+                    if (contacts.Length > 0) contacts.Append(' ');
+                    contacts.Append($"id={fingerId},st=0x{status:X2},p={isPressed},x={x},y={y},w={w},h={h}");
+                }
             }
             else
             {
                 // Compact layout: status 0 is release, 04/07 are down/move.
-                isPressed = data[index] != 0;
-            }
-
-            if (diagnosticsEnabled)
-            {
-                if (contacts.Length > 0) contacts.Append(' ');
-                contacts.Append($"id={fingerId},p={isPressed},x={x},y={y},slot={slotSize}");
+                isPressed = status != 0;
+                if (diagnosticsEnabled)
+                {
+                    if (contacts.Length > 0) contacts.Append(' ');
+                    contacts.Append($"id={fingerId},st=0x{status:X2},p={isPressed},x={x},y={y}");
+                }
             }
             var update = new TouchUpdate(x, y, fingerId, isPressed);
             pendingUpdates.Add(update);
@@ -581,8 +593,8 @@ internal sealed class FlTouchDevice(int playerNo, string locationPath) : Exclusi
         if (diagnosticsEnabled)
         {
             ExclusiveTouchDiagnostics.Log(
-                "FL player={0} report={1} count={2} remaining={3}->{4} take={5} {6}",
-                PlayerNo + 1, reportSequence, count, remainingBefore, remaining, take, contacts);
+                "FL player={0} layout={1} report={2} count={3} remaining={4}->{5} take={6} {7}",
+                PlayerNo + 1, reportLayout, reportSequence, count, remainingBefore, remaining, take, contacts);
         }
         if (releaseUpdates.Count > 0)
         {
