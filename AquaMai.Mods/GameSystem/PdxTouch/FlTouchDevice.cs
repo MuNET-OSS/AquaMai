@@ -45,9 +45,9 @@ internal sealed class FlTouchDevice(int playerNo, string locationPath) : Exclusi
     private const uint UsageDigitizerContactId = 0x000D0051;
     private static readonly byte[] MultipleInputModeReport = { 0x04, 0x02, 0x00 };
 
-    // A frame can be split into several reports; only the first report has
-    // the total contact count. WIN_Eraser=1 packs 6 x 10-byte slots, while
-    // WIN_Eraser=0 packs 10 x 6-byte slots (status/id/X/Y).
+    // 一帧可能会拆成多个报告连续发来，只有首个报告带触点总数。
+    // WIN_Eraser=1 每包包含 6 个 10 字节槽位（含宽高面积）；
+    // WIN_Eraser=0 每包包含 10 个 6 字节槽位（仅 status/id/X/Y）。
     private int remaining;
     private int reportSequence;
     private ReportLayout reportLayout = ReportLayout.Eraser;
@@ -573,7 +573,7 @@ internal sealed class FlTouchDevice(int playerNo, string locationPath) : Exclusi
             }
             else
             {
-                // Compact layout: status 0 is release, 04/07 are down/move.
+                // Compact 布局没有面积字段，直接按状态字节判定：0 为抬起，04/07 为按下或移动
                 isPressed = status != 0;
                 if (diagnosticsEnabled)
                 {
