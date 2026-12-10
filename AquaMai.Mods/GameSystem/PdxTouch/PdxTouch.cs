@@ -46,11 +46,6 @@ public class PdxTouch
         zh: "将触摸报告诊断信息写入 UserData/AquaMaiTouch.log")]
     public static readonly bool diagnosticLog = false;
 
-    [ConfigEntry("触摸报告布局",
-        en: "auto, eraser (10-byte contacts / 6 per packet), or compact (6-byte contacts / 10 per packet).",
-        zh: "auto、eraser（10 字节触点 / 每包 6 点）或 compact（6 字节触点 / 每包 10 点）")]
-    public static readonly string reportLayout = "compact";
-
     public static void OnBeforeEnableCheck()
     {
         ExclusiveTouchDiagnostics.Configure(diagnosticLog);
