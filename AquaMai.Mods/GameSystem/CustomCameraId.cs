@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections;
-using System.Linq;
 using HarmonyLib;
 using Manager;
 using MelonLoader;
@@ -51,14 +50,6 @@ public class CustomCameraId
         name: "二维码扫描器")]
     public static int chimeCamera;
 
-    private static readonly Dictionary<string, string> cameraTypeMap = new()
-    {
-        ["LeftQrCamera"] = "QRLeft",
-        ["RightQrCamera"] = "QRRight",
-        ["PhotoCamera"] = "Photo",
-        ["ChimeCamera"] = "Chime",
-    };
-
     [HarmonyPrefix]
     [HarmonyPatch(typeof(CameraManager), "CameraInitialize")]
     public static bool CameraInitialize(CameraManager __instance, ref IEnumerator __result)
@@ -77,11 +68,19 @@ public class CustomCameraId
             yield break;
         }
 
+        // 在方法调用时读取配置字段，确保已拿到配置解析后的值
+        (string configEntry, int deviceId, string cameraTypeName)[] cameraConfigs =
+        [
+            ("LeftQrCamera", leftQrCamera, "QRLeft"),
+            ("RightQrCamera", rightQrCamera, "QRRight"),
+            ("PhotoCamera", photoCamera, "Photo"),
+            ("ChimeCamera", chimeCamera, "Chime"),
+        ];
+
         var textureCache = new WebCamTexture[WebCamTexture.devices.Length];
         SortedDictionary<CameraManager.CameraTypeEnum, WebCamTexture> webCamTextures = [];
-        foreach (var (configEntry, cameraTypeName) in cameraTypeMap)
+        foreach (var (configEntry, deviceId, cameraTypeName) in cameraConfigs)
         {
-            int deviceId = Traverse.Create(typeof(CustomCameraId)).Field(configEntry).GetValue<int>();
             if (deviceId < 0 || deviceId >= WebCamTexture.devices.Length)
             {
                 MelonLogger.Warning($"[CustomCameraId] Ignoring custom camera {configEntry}: camera ID {deviceId} out of range");
@@ -106,20 +105,20 @@ public class CustomCameraId
             }
         }
 
-        int textureCount = webCamTextures.Count;
-        __instance.isAvailableCamera = new bool[textureCount];
-        __instance.cameraProcMode = new CameraManager.CameraProcEnum[textureCount];
-
-        int textureIndex = 0;
+        // CameraManager.Reset 已按 MaxCameraNum 分配好数组，直接按 CameraTypeEnum 槽位写入以避免禁用部分摄像头时错位或越界
+        var webcamtex = Traverse.Create(__instance).Field("_webcamtex").GetValue<WebCamTexture[]>();
         foreach (var (cameraType, webCamTexture) in webCamTextures)
         {
-            __instance.isAvailableCamera[textureIndex] = true;
-            __instance.cameraProcMode[textureIndex] = CameraManager.CameraProcEnum.Good;
-            CameraManager.DeviceId[(int)cameraType] = textureIndex;
-            textureIndex++;
+            int index = (int)cameraType;
+            if (index < 0 || index >= webcamtex.Length)
+            {
+                continue;
+            }
+            __instance.isAvailableCamera[index] = true;
+            __instance.cameraProcMode[index] = CameraManager.CameraProcEnum.Good;
+            CameraManager.DeviceId[index] = index;
+            webcamtex[index] = webCamTexture;
         }
-
-        Traverse.Create(__instance).Field("_webcamtex").SetValue(webCamTextures.Values.ToArray());
 
         CameraManager.IsReady = true;
         yield break;
@@ -131,23 +130,27 @@ public class CustomCameraId
     // 修复分辨率问题，比如说扫码扫不出来
     [HarmonyPostfix]
     [HarmonyPatch(typeof(CameraManager), "Initialize")]
-    public static void SetCameraResolution(CameraManager __instance)
+    public static void SetCameraResolution()
     {
-        if (WebCamTexture.devices.TryGetValue(Enum.TryParse<CameraManager.CameraTypeEnum>("Chime", out _) ? chimeCamera : leftQrCamera, out var qrDevice))
+        var qrParamField = AccessTools.Field(typeof(CameraManager), "QrCameraParam");
+        if (qrParamField != null &&
+            WebCamTexture.devices.TryGetValue(Enum.TryParse<CameraManager.CameraTypeEnum>("Chime", out _) ? chimeCamera : leftQrCamera, out var qrDevice))
         {
             WebCamTexture qrTexture = new WebCamTexture(qrDevice.name);
             qrTexture.Play();
             _qrCameraParam = new CameraParameter(qrTexture.width, qrTexture.height, (int)qrTexture.requestedFPS);
-            AccessTools.Field(typeof(CameraManager), "QrCameraParam").SetValue(__instance, _qrCameraParam);
+            qrParamField.SetValue(null, _qrCameraParam);
             qrTexture.Stop();
         }
 
-        if (WebCamTexture.devices.TryGetValue(photoCamera, out var gameDevice))
+        var gameParamField = AccessTools.Field(typeof(CameraManager), "GameCameraParam");
+        if (gameParamField != null &&
+            WebCamTexture.devices.TryGetValue(photoCamera, out var gameDevice))
         {
             WebCamTexture gameTexture = new WebCamTexture(gameDevice.name);
             gameTexture.Play();
             _gameCameraParam = new CameraParameter(gameTexture.width, gameTexture.height, (int)gameTexture.requestedFPS);
-            AccessTools.Field(typeof(CameraManager), "GameCameraParam").SetValue(__instance, _gameCameraParam);
+            gameParamField.SetValue(null, _gameCameraParam);
             gameTexture.Stop();
         }
     }
