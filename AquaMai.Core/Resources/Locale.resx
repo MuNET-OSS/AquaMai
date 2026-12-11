@@ -125,6 +125,15 @@
     <data name="TouchPanelReset" xml:space="preserve">
         <value>Touch panel reset</value>
     </data>
+    <data name="UtageChartSwitchHint" xml:space="preserve">
+        <value>Press Button 8 for the 1P chart, or Button 1 for the 2P chart</value>
+    </data>
+    <data name="UtageChartSwitchedTo1P" xml:space="preserve">
+        <value>1P chart selected</value>
+    </data>
+    <data name="UtageChartSwitchedTo2P" xml:space="preserve">
+        <value>2P chart selected</value>
+    </data>
     <data name="UserGhostAchievement" xml:space="preserve">
         <value>Battle Target: {0}</value>
     </data>

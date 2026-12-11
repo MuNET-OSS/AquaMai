@@ -481,6 +481,33 @@ namespace AquaMai.Core.Resources {
                 return ResourceManager.GetString("TouchPanelReset", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Press Button 8 for the 1P chart, or Button 1 for the 2P chart.
+        /// </summary>
+        public static string UtageChartSwitchHint {
+            get {
+                return ResourceManager.GetString("UtageChartSwitchHint", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to 1P chart selected.
+        /// </summary>
+        public static string UtageChartSwitchedTo1P {
+            get {
+                return ResourceManager.GetString("UtageChartSwitchedTo1P", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to 2P chart selected.
+        /// </summary>
+        public static string UtageChartSwitchedTo2P {
+            get {
+                return ResourceManager.GetString("UtageChartSwitchedTo2P", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   Looks up a localized string similar to ==================================================================!!!
