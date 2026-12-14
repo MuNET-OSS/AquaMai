@@ -44,9 +44,9 @@ public class PracticeMode
 
     [ConfigEntry(
         name: "变速保持音高",
-        en: "Preserve background music pitch when changing speed (0.5x-2.0x) in Practice Mode.",
-        zh: "在练习模式中变速（0.5x-2.0x）时保持背景音乐音高不变")]
-    public static readonly bool keepPitch = true;
+        en: "Preserve background music pitch when changing speed (0.5x-2.0x) in Practice Mode. May cause audio desync.",
+        zh: "在练习模式中变速（0.5x-2.0x）时保持背景音乐音高不变。可能导致音频对不上")]
+    public static readonly bool keepPitch = false;
 
     public static double repeatStart = -1;
     public static double repeatEnd = -1;
