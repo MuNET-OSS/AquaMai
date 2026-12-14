@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
 using System.IO.Pipes;
 using System.Linq;
 using System.Reflection;
@@ -45,7 +44,7 @@ public class AdxHidInput
     private static readonly InputLatch[] inputLatch = [new(), new()];
     private static readonly InputLatch[] touchLatch = [new(), new()];
     private static double[] td = [0, 0];
-    private static bool tdEnabled, keyEnabled, pipeEnabled;
+    private static bool keyEnabled, pipeEnabled;
     private static bool[] hidThreadRunning = [false, false];
     private static bool[] connected = [false, false];
     private static bool[] useNoronDxProtocol = [false, false];
@@ -428,7 +427,6 @@ public class AdxHidInput
         }
         if (rpt.Data[2] == 0) return;
         td[p] = rpt.Data[2] * 0.25;
-        tdEnabled = true;
         MelonLogger.Msg($"[HidInput] TD Init {p} OK, {td[p]} ms");
     }
 
@@ -468,6 +466,13 @@ public class AdxHidInput
     public static void OnAfterPatch()
     {
         RegisterPendingTouchProviders();
+        for (int i = 0; i < td.Length; i++)
+        {
+            if (td[i] > 0)
+            {
+                TouchDelayQueue.AddDelay(i, td[i]);
+            }
+        }
         if (!keyEnabled) return;
         JvsSwitchHook.RegisterButtonChecker(IsButtonPushed);
         JvsSwitchHook.RegisterAuxiliaryStateProvider(GetAuxiliaryState);
@@ -610,64 +615,6 @@ public class AdxHidInput
             }
         }
         return result;
-    }
-
-    private static readonly Dictionary<uint, Queue<TouchData>> _queue = new();
-    private static readonly object _lockObject = new object();
-
-    private struct TouchData
-    {
-        public ulong Data;
-        public uint Counter;
-        public DateTimeOffset Timestamp;
-    }
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(Manager.InputManager), "SetNewTouchPanel")]
-    [EnableIf(nameof(tdEnabled))]
-    public static bool SetNewTouchPanel(uint index, ref ulong inputData, ref uint counter, ref bool __result)
-    {
-        var d = td[index];
-        if (d <= 0)
-        {
-            return true;
-        }
-
-        lock (_lockObject)
-        {
-            var currentTime = DateTimeOffset.UtcNow;
-            var dequeueCount = 0;
-
-            if (!_queue.ContainsKey(index))
-            {
-                _queue[index] = new Queue<TouchData>();
-            }
-
-            _queue[index].Enqueue(new TouchData
-            {
-                Data = inputData,
-                Counter = counter,
-                Timestamp = currentTime,
-            });
-
-            var ret = false;
-            foreach (var data in _queue[index])
-            {
-                if ((currentTime - data.Timestamp).TotalMilliseconds < d) break;
-                ret = true;
-                dequeueCount++;
-
-                inputData = data.Data;
-                counter = data.Counter;
-            }
-
-            for (var i = 0; i < dequeueCount; i++)
-            {
-                _queue[index].Dequeue();
-            }
-
-            return ret;
-        }
     }
 
     [HarmonyPostfix]

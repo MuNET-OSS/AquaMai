@@ -1,8 +1,7 @@
-﻿using System.Threading;
-using AquaMai.Config.Attributes;
+﻿using AquaMai.Config.Attributes;
 using AquaMai.Core.Attributes;
+using AquaMai.Core.Helpers;
 using HarmonyLib;
-using IO;
 using MAI2.Util;
 using Manager;
 using Manager.UserDatas;
@@ -104,11 +103,10 @@ public class JudgeAdjust
         __result += delta;
     }
 
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(NewTouchPanel), "Recv")]
-    public static void NewTouchPanelRecv()
+    public static void OnAfterPatch()
     {
         if (touchDelay <= 0) return;
-        Thread.Sleep((int)touchDelay);
+        TouchDelayQueue.AddDelay(0, touchDelay);
+        TouchDelayQueue.AddDelay(1, touchDelay);
     }
 }
