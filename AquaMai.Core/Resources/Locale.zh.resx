@@ -155,6 +155,15 @@
     <data name="MoveAnswerSoundUnit" xml:space="preserve">
         <value> 毫秒</value>
     </data>
+    <data name="GameSettingsNameSongSpeed" xml:space="preserve">
+        <value>歌曲播放倍率</value>
+    </data>
+    <data name="GameSettingsDetailSongSpeed" xml:space="preserve">
+        <value>设置每首歌开始时的播放倍率。</value>
+    </data>
+    <data name="SongSpeedUnit" xml:space="preserve">
+        <value>×</value>
+    </data>
     <data name="ScreenPositionAdjustTip" xml:space="preserve">
         <value>正在调整屏幕区域位置
 当前正在调整的区块：{0}
