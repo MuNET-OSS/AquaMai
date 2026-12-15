@@ -275,4 +275,16 @@ public static class Shim
         }
         return () => method.Invoke(null, parameters);
     });
+
+    // SEGA Typo
+    public static Action<int> SetTrackSkipFlag = Iife<Action<int>>(() =>
+    {
+        var method = // 1.60+ public void SetTrackSkipFlag(int index, int trackNo = -1)
+                     typeof(GamePlayManager).GetMethod("SetTrackSkipFlag", BindingFlags.Public | BindingFlags.Instance) ??
+                     // 1.59- public void SetTrackSkipFrag(int index, int trackNo = -1)
+                     typeof(GamePlayManager).GetMethod("SetTrackSkipFrag", BindingFlags.Public | BindingFlags.Instance) ?? 
+                     throw new MissingMethodException("No matching GamePlayManager.SetTrackSkipFlag() or SetTrackSkipFrag() method found");
+                                                                                                // ↓ int trackNo = -1
+        return (monitorIndex) => method.Invoke(Singleton<GamePlayManager>.Instance, [monitorIndex, -1]);
+    });
 }
