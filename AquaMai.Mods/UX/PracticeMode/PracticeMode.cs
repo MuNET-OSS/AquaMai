@@ -58,6 +58,18 @@ public class PracticeMode
     private static CriAtomExStandardVoicePool stretchPool;
     private static bool gameActive, musicStarted, stretchRoute, legacyPitch, stretchFailed;
     private static int gameGeneration;
+    private static bool startingSpeedApplied, savedKeepNoteSpeed, pendingPracticeMark;
+
+    public static void OnBeforePatch()
+    {
+        GameSettingsManager.RegisterSetting(new SongSpeedSetting());
+    }
+
+    private static void ClearStartingSpeed()
+    {
+        if (startingSpeedApplied) keepNoteSpeed = savedKeepNoteSpeed;
+        startingSpeedApplied = pendingPracticeMark = false;
+    }
 
     // CRI 会在模块销毁时自动回收该语音池。跨曲复用同一个池：
     // 停止播放器并不能保证原生层的语音已同步释放完成。
@@ -190,6 +202,7 @@ public class PracticeMode
             ui = null;
         }
         if (repeatStart >= 0 || repeatEnd >= 0) ClearRepeat();
+        ClearStartingSpeed();
         if (speed != 1f || stretchRoute) SpeedReset();
         if (DebugFeature.Pause) TogglePause();
     }
@@ -354,7 +367,18 @@ public class PracticeMode
         gameGeneration++;
         repeatStart = -1;
         repeatEnd = -1;
+        ClearStartingSpeed();
         speed = 1;
+        var percent = SongSpeedSetting.Percent;
+        if (percent != 100 && !isInAdvDemo && !Shim.IsKaleidxScopeMode &&
+            (!onlyInFreedomMode || (GameManager.IsFreedomMode && GameManager.GetFreedomModeMSec() > 0)))
+        {
+            savedKeepNoteSpeed = keepNoteSpeed;
+            keepNoteSpeed = true;
+            startingSpeedApplied = pendingPracticeMark = true;
+            speed = percent / 100f;
+            SetSpeed();
+        }
         ui = null;
         prevFreedomModeMSec = GameManager.IsFreedomMode ? GameManager.GetFreedomModeMSec() : -1;
     }
@@ -363,6 +387,7 @@ public class PracticeMode
     [HarmonyPrefix]
     public static void GameProcessPreSetRelease()
     {
+        ClearStartingSpeed();
         gameActive = false;
         musicStarted = false;
         speed = 1;
@@ -373,6 +398,7 @@ public class PracticeMode
     [HarmonyPostfix]
     public static void GameProcessPostRelease()
     {
+        ClearStartingSpeed();
         gameActive = false;
         musicStarted = false;
         speed = 1;
@@ -407,6 +433,12 @@ public class PracticeMode
     public static void GameProcessPostUpdate(GameProcess __instance, GameMonitor[] ____monitors, bool ____startMusic)
     {
         musicStarted = ____startMusic;
+        // OnStart may run before IsInGame or before score protection resets for the track.
+        if (gameActive && pendingPracticeMark && GameManager.IsInGame)
+        {
+            DontRuinMyAccount.triggerForPracticeMode();
+            pendingPracticeMark = false;
+        }
         if (KeyListener.GetKeyDownOrLongPress(key, longPress) && ui is null && 
             (!onlyInFreedomMode || (GameManager.IsFreedomMode && GameManager.GetFreedomModeMSec() > 0))) // onlyInFreedomMode=true情况，则额外检查是否在练习模式内、且时间有剩余，如果不满足则不开启UI。
         {

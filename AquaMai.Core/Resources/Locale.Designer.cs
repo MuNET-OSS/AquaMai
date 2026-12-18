@@ -104,6 +104,24 @@ namespace AquaMai.Core.Resources {
             }
         }
         
+        public static string GameSettingsDetailSongSpeed {
+            get {
+                return ResourceManager.GetString("GameSettingsDetailSongSpeed", resourceCulture);
+            }
+        }
+
+        public static string GameSettingsNameSongSpeed {
+            get {
+                return ResourceManager.GetString("GameSettingsNameSongSpeed", resourceCulture);
+            }
+        }
+
+        public static string SongSpeedUnit {
+            get {
+                return ResourceManager.GetString("SongSpeedUnit", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   Looks up a localized string similar to Mods.
         /// </summary>
