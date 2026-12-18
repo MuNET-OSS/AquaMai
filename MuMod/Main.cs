@@ -1,11 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Reflection;
 using MuMod.Utils;
 using MuMod.Models;
 using MelonLoader;
+using MelonLoader.Utils;
 using System.Runtime.InteropServices;
 
 
@@ -23,6 +26,8 @@ public class Main : MelonMod
     public override void OnEarlyInitializeMelon()
     {
         SetConsoleOutputCP(65001);
+
+        if (CheckExistingAquaMai()) return;
 
         ConfigManager.Load();
         var channelType = ConfigManager.GetChannelType();
@@ -107,6 +112,148 @@ public class Main : MelonMod
         // 写入缓存
         TrySaveToCache(data);
         return data;
+    }
+
+    private const string AquaMaiName = "AquaMai";
+
+    /// <summary>
+    /// 在联网和加载之前检查是否已存在 AquaMai，避免重复加载并阻止冲突的旧实例继续初始化
+    /// </summary>
+    private bool CheckExistingAquaMai()
+    {
+        var existingMelonAssemblies = new List<MelonAssembly>();
+        var locations = new List<string>();
+        var seenLocations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var detected = false;
+        var selfAssembly = typeof(Main).Assembly;
+
+        void AddLocation(string rawLocation)
+        {
+            var formatted = FormatLocation(rawLocation);
+            if (!string.IsNullOrEmpty(formatted) && seenLocations.Add(formatted))
+            {
+                locations.Add(formatted);
+            }
+        }
+
+        // 检查 LoadedAssemblies 而非仅检查 RegisteredMelons：
+        // MelonLoader 会先把所有 DLL 加入 LoadedAssemblies 并 LoadMelons，再逐个 Register；
+        // 排在 MuMod 之后的副本（如 z_AquaMai.dll）此时尚未进入 RegisteredMelons。
+        foreach (var masm in MelonAssembly.LoadedAssemblies)
+        {
+            if (masm == MelonAssembly || masm.Assembly == selfAssembly) continue;
+
+            var isAquaMai =
+                string.Equals(masm.Assembly?.GetName().Name, AquaMaiName, StringComparison.OrdinalIgnoreCase) ||
+                masm.LoadedMelons.Any(m => string.Equals(m.Info?.Name, AquaMaiName, StringComparison.OrdinalIgnoreCase));
+
+            if (!isAquaMai) continue;
+
+            detected = true;
+            if (!existingMelonAssemblies.Contains(masm))
+            {
+                existingMelonAssemblies.Add(masm);
+            }
+
+            var loc = !string.IsNullOrEmpty(masm.Location) ? masm.Location : TryGetAssemblyLocation(masm.Assembly);
+            AddLocation(loc);
+        }
+
+        // 兜底检查已加载到当前 AppDomain 的同名程序集
+        foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            if (asm == selfAssembly) continue;
+            if (!string.Equals(asm.GetName().Name, AquaMaiName, StringComparison.OrdinalIgnoreCase)) continue;
+
+            detected = true;
+            AddLocation(TryGetAssemblyLocation(asm));
+        }
+
+        // 兜底检查已注册的 Melon
+        foreach (var melon in MelonBase.RegisteredMelons)
+        {
+            if (melon == this) continue;
+            if (!string.Equals(melon.Info?.Name, AquaMaiName, StringComparison.OrdinalIgnoreCase)) continue;
+
+            detected = true;
+            if (melon.MelonAssembly != null && !existingMelonAssemblies.Contains(melon.MelonAssembly))
+            {
+                existingMelonAssemblies.Add(melon.MelonAssembly);
+            }
+        }
+
+        if (!detected) return false;
+
+        if (existingMelonAssemblies.Count > 0)
+        {
+            // 不能在 OnEarlyInitializeMelon 里立即注销（排序在 MuMod 之后的 AquaMai 尚未 Register），
+            // 也不能在 OnMelonRegistered 里注销（MelonLoader 在该事件之后才会订阅 OnApplicationStart）。
+            // 在 OnPreSupportModule 时所有 mod 已完成 Register 且 OnApplicationStart 尚未触发。
+            if (MelonEvents.OnPreSupportModule.Disposed)
+            {
+                UnregisterConflictingAssemblies(existingMelonAssemblies);
+            }
+            else
+            {
+                MelonEvents.OnPreSupportModule.Subscribe(
+                    () => UnregisterConflictingAssemblies(existingMelonAssemblies),
+                    unsubscribeOnFirstInvocation: true);
+            }
+        }
+
+        if (locations.Count > 0)
+        {
+            var locationText = string.Join("\n", locations);
+            ErrorOverlay.SetError(
+                $"MuMod: 检测到 AquaMai 已加载，请删除现有的 AquaMai 文件后重启游戏\n{locationText}\n\n" +
+                $"MuMod: AquaMai is already loaded. Please delete the existing AquaMai file and restart the game\n{locationText}");
+        }
+        else
+        {
+            ErrorOverlay.SetError(
+                "MuMod: 检测到 AquaMai 已加载，请删除 Mods 目录中现有的 AquaMai.dll 后重启游戏\n\n" +
+                "MuMod: AquaMai is already loaded. Please delete the existing AquaMai.dll in Mods and restart the game");
+        }
+
+        return true;
+    }
+
+    private static void UnregisterConflictingAssemblies(List<MelonAssembly> assemblies)
+    {
+        foreach (var masm in assemblies)
+        {
+            masm.UnregisterMelons("Duplicate AquaMai detected by MuMod");
+        }
+    }
+
+    private static string TryGetAssemblyLocation(Assembly asm)
+    {
+        // 动态或内存加载的程序集访问 Location 可能抛出 NotSupportedException
+        if (asm == null || asm.IsDynamic) return null;
+        try
+        {
+            return asm.Location;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string FormatLocation(string location)
+    {
+        if (string.IsNullOrEmpty(location)) return null;
+
+        var baseDir = MelonEnvironment.MelonBaseDirectory?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (!string.IsNullOrEmpty(baseDir) &&
+            location.Length > baseDir.Length &&
+            location.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase) &&
+            (location[baseDir.Length] == Path.DirectorySeparatorChar || location[baseDir.Length] == Path.AltDirectorySeparatorChar))
+        {
+            return location.Substring(baseDir.Length + 1);
+        }
+
+        return location;
     }
 
     private void LoadAssembly(byte[] data)
