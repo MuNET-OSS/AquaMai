@@ -49,7 +49,7 @@ public class PdxTouch
     public static void OnBeforeEnableCheck()
     {
         ExclusiveTouchDiagnostics.Configure(diagnosticLog);
-        ExclusiveTouchHost.StartTransports("PdxTouch", path1p, path2p,
+        ExclusiveTouchHost.StartDevices("PdxTouch", path1p, path2p,
             (playerNo, path) => new PdxTouchDevice(playerNo, path),
             (playerNo, path) => new FlTouchDevice(playerNo, path));
     }

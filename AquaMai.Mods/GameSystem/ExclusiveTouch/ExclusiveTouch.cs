@@ -1,32 +1,201 @@
-
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Text;
 using MelonLoader;
 using global::PdxTouch;
 
+#nullable enable
 namespace AquaMai.Mods.GameSystem.ExclusiveTouch;
 
-public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, string identifier, int packetSize,
-    int minX, int minY, int maxX, int maxY, bool flip, int radius,
-    float aExtraRadius = 0, float bExtraRadius = 0, float cExtraRadius = 0, float dExtraRadius = 0, float eExtraRadius = 0,
-    int timeoutMilliseconds = 20)
-    : ExclusiveTouchTransport(playerNo, new global::PdxTouch.UsbConnectionOptions(vid, pid, identifier), packetSize)
+/// <summary>Serializes each USB panel with its player-specific short-press latch.</summary>
+public abstract class ExclusiveTouchBase : ExclusiveTouchTransport
 {
-    private TouchSensorMapper touchSensorMapper;
-    private TouchSettings calibration;
+    private readonly InputLatch _latch = new();
+    private readonly Func<TouchSettings?, TouchSettings>? _readCalibration;
+    private long _reportSequence;
+    private ulong? _lastRead;
+    private StringBuilder? _expired;
 
-    private class TouchPoint
+    /// <summary>Guards the panel, configuration and snapshot as one unit.</summary>
+    private protected object Gate { get; } = new();
+    /// <summary>Processes the currently bound device's reports.</summary>
+    private protected PdxPanel Panel { get; }
+
+    /// <summary>Gets the USB policy staged for the next connection.</summary>
+    public UsbConnectionOptions ConnectionSettings => NextConnection;
+
+    /// <summary>Gets the active calibration.</summary>
+    public TouchSettings CurrentTouchSettings
     {
-        public ushort X;
-        public ushort Y;
-        public ulong Mask;
-        public long LastUpdateTick;
-        public bool IsActive;
+        get
+        {
+            lock (Gate)
+            {
+                return Panel.Settings;
+            }
+        }
     }
 
+    /// <summary>Preserves the constructor used by custom full-packet decoders.</summary>
+    protected ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, string identifier, int packetSize,
+        int minX, int minY, int maxX, int maxY, bool flip, int radius,
+        float aExtraRadius = 0, float bExtraRadius = 0, float cExtraRadius = 0, float dExtraRadius = 0,
+        float eExtraRadius = 0, int timeoutMilliseconds = 20)
+        : this(playerNo, new UsbConnectionOptions(vid, pid, identifier),
+            new TouchSettings(radius, aExtraRadius, bExtraRadius, cExtraRadius, dExtraRadius, eExtraRadius,
+                timeoutMilliseconds, checked((ushort)minX), checked((ushort)minY),
+                checked((ushort)maxX), checked((ushort)maxY), flip), packetSize: packetSize)
+    {
+    }
+
+    /// <summary>Creates a panel that follows the host's radius settings.</summary>
+    private protected ExclusiveTouchBase(int playerNo, UsbConnectionOptions connection,
+        Func<TouchSettings?, TouchSettings> readCalibration)
+        : this(playerNo, connection, readCalibration(null))
+    {
+        _readCalibration = readCalibration;
+    }
+
+    /// <summary>Creates a panel with an explicit policy and optional replay clock.</summary>
+    private protected ExclusiveTouchBase(int playerNo, UsbConnectionOptions connection, TouchSettings settings,
+        Func<long>? clock = null, int packetSize = PdxDecoder.ReportSize)
+        : base(playerNo, connection ?? throw new ArgumentNullException(nameof(connection)), packetSize)
+    {
+        Panel = new PdxPanel(settings, (mask, _) => _latch.Update(mask), clock);
+        Panel.FingerExpired += RecordExpiry;
+    }
+
+    /// <summary>Stages USB parameters for the next connection attempt.</summary>
+    public void ConfigureConnection(UsbConnectionOptions options)
+    {
+        NextConnection = options ?? throw new ArgumentNullException(nameof(options));
+    }
+
+    /// <summary>Remaps held contacts while preserving their last physical timestamps.</summary>
+    public void ConfigureTouch(TouchSettings settings)
+    {
+        lock (Gate)
+        {
+            Panel.Configure(settings);
+        }
+    }
+
+    private void RefreshCalibration(bool polling = false)
+    {
+        var settings = _readCalibration?.Invoke(Panel.Settings);
+        if (settings != null && settings != Panel.Settings)
+        {
+            ConfigureTouch(settings);
+        }
+        // Keep poll-triggered expiry in the poll log. Reports must log it before the next poll.
+        if (!polling && _expired != null)
+        {
+            ExclusiveTouchDiagnostics.Log("{0} player={1} calibration timeout=[{2}]",
+                DiagnosticName, PlayerNo + 1, _expired);
+            _expired = null;
+        }
+    }
+
+    private void RecordExpiry(byte id)
+    {
+        if (!ExclusiveTouchDiagnostics.Enabled) return;
+        _expired ??= new StringBuilder();
+        if (_expired.Length > 0) _expired.Append(',');
+        _expired.Append(id);
+    }
+
+    /// <inheritdoc/>
+    protected override void OnDeviceDisconnected()
+    {
+        lock (Gate)
+        {
+            Panel.Disconnect();
+            _latch.Clear();
+            _lastRead = null;
+            _expired = null;
+        }
+    }
+
+    /// <inheritdoc/>
+    protected override void ReceiveReport(byte[] data, int bytesRead)
+    {
+        if (bytesRead <= 0 || bytesRead > data.Length) return;
+        if (bytesRead == data.Length)
+        {
+            OnTouchData(data);
+        }
+        else
+        {
+            Feed(data, bytesRead);
+        }
+    }
+
+    /// <summary>Legacy extensions receive full buffers only. Bound panels also accept valid prefixes.</summary>
+    protected virtual void OnTouchData(byte[] data) => Feed(data, data.Length);
+
+    private void Feed(byte[] data, int bytesRead)
+    {
+        lock (Gate)
+        {
+            RefreshCalibration();
+            var accepted = Panel.Feed(data, bytesRead);
+            if (ExclusiveTouchDiagnostics.Enabled)
+            {
+                LogReport(data, bytesRead, accepted);
+            }
+        }
+    }
+
+    /// <summary>Formats only the valid transfer prefix and the decoder's reported outcome.</summary>
+    private void LogReport(byte[] data, int bytesRead, bool accepted)
+    {
+        var number = ++_reportSequence;
+        if (Panel.FlLayout is { } layout)
+        {
+            var info = Panel.LastFlReport;
+            var reason = info.Status switch
+            {
+                FlTouchReportStatus.TruncatedHeader => "truncated-header",
+                FlTouchReportStatus.TruncatedSlots => "truncated-slots",
+                FlTouchReportStatus.Orphan => "zero-count-no-pending",
+                FlTouchReportStatus.Accepted when info.DroppedContacts > 0 => "resync",
+                _ => info.Status.ToString()
+            };
+            ExclusiveTouchDiagnostics.Log(
+                "FL player={0} layout={1} report={2} {3} bytes={4} required={5} drop-pending={6} take={7} remaining={8} mask=0x{9:X16} raw={10}",
+                PlayerNo + 1, layout, number, reason, bytesRead, info.RequiredLength, info.DroppedContacts,
+                info.Slots, info.Remaining, Panel.Mask, BitConverter.ToString(data, 0, bytesRead));
+            return;
+        }
+        ExclusiveTouchDiagnostics.Log(
+            "{0} player={1} report={2} bytes={3} accepted={4} mask=0x{5:X16} raw={6}",
+            DiagnosticName, PlayerNo + 1, number, bytesRead, accepted, Panel.Mask,
+            BitConverter.ToString(data, 0, bytesRead));
+    }
+
+    /// <inheritdoc/>
+    internal override ulong GetTouchState(int player)
+    {
+        if (player != PlayerNo) return 0;
+        lock (Gate)
+        {
+            RefreshCalibration(polling: true);
+            Panel.Poll();
+            var result = _latch.Read();
+            if (ExclusiveTouchDiagnostics.Enabled && (_expired != null || _lastRead != result))
+            {
+                ExclusiveTouchDiagnostics.Log(
+                    "{0} player={1} poll state=0x{2:X16} result=0x{3:X16} timeout=[{4}]",
+                    DiagnosticName, PlayerNo + 1, Panel.Mask, result, _expired);
+                _lastRead = result;
+            }
+            _expired = null;
+            return result;
+        }
+    }
+
+    // Existing custom decoders can still submit individual contacts and batches.
     protected readonly struct TouchUpdate
     {
         public readonly ushort X;
@@ -43,202 +212,39 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
         }
     }
 
-    // [手指ID]
-    private readonly TouchPoint[] allFingerPoints = new TouchPoint[256];
-
-    // 防吃键
-    private readonly InputLatch _touchLatch = new();
-    private readonly object touchLock = new();
-
-    private readonly long TouchTimeoutTicks = Stopwatch.Frequency * timeoutMilliseconds / 1000;
-
-    private ulong _lastDiagnosticRead;
-    private bool _hasDiagnosticRead;
-
-    /// <inheritdoc/>
-    protected override void InitializeTouchState()
-    {
-        calibration = ReadCalibration(null);
-        touchSensorMapper = CreateMapper(calibration);
-
-        for (int i = 0; i < 256; i++)
-        {
-            allFingerPoints[i] = new TouchPoint();
-        }
-    }
-
-    /// <summary>Only the radii can change here. The device retains its axes and timeout.</summary>
-    /// <returns>Null for fixed radii or the same settings instance until the radii change.</returns>
-    private protected virtual TouchSettings ReadCalibration(TouchSettings current) => current;
-
-    private TouchSensorMapper CreateMapper(TouchSettings settings) =>
-        new(minX, minY, maxX, maxY, settings?.Radius ?? radius, flip,
-            settings?.A ?? aExtraRadius, settings?.B ?? bExtraRadius, settings?.C ?? cExtraRadius,
-            settings?.D ?? dExtraRadius, settings?.E ?? eExtraRadius);
-
-    /// <summary>Expires contacts on every poll and before remapping a changed calibration.</summary>
-    /// <returns>Expired finger IDs for the poll log, or null when there are none to report.</returns>
-    private StringBuilder RefreshContacts(long now, bool poll)
-    {
-        var updated = ReadCalibration(calibration);
-        var remap = updated != calibration;
-        if (!poll && !remap) return null;
-
-        if (remap)
-        {
-            calibration = updated;
-            touchSensorMapper = CreateMapper(updated);
-        }
-
-        var diagnosticsEnabled = ExclusiveTouchDiagnostics.Enabled;
-        StringBuilder timedOut = null;
-        for (int i = 0; i < allFingerPoints.Length; i++)
-        {
-            var point = allFingerPoints[i];
-            if (!point.IsActive) continue;
-            if (now - point.LastUpdateTick > TouchTimeoutTicks)
-            {
-                point.IsActive = false;
-                if (diagnosticsEnabled)
-                {
-                    timedOut ??= new StringBuilder();
-                    if (timedOut.Length > 0) timedOut.Append(',');
-                    timedOut.Append(i);
-                }
-            }
-            else if (remap)
-            {
-                point.Mask = touchSensorMapper.ParseTouchPoint(point.X, point.Y);
-            }
-        }
-
-        // A report can trigger recalibration before the next poll sees the expired contacts.
-        if (!poll && timedOut != null)
-        {
-            ExclusiveTouchDiagnostics.Log("{0} player={1} calibration timeout=[{2}]",
-                DiagnosticName, PlayerNo + 1, timedOut);
-        }
-        return timedOut;
-    }
-
-    /// <inheritdoc/>
-    protected override void ReceiveReport(byte[] data, int bytesRead)
-    {
-        // Legacy callbacks have no length argument and can only consume a full buffer.
-        if (bytesRead > 0 && bytesRead == data.Length)
-        {
-            OnTouchData(data);
-        }
-    }
-
-    protected abstract void OnTouchData(byte[] data);
-
-    private void ApplyFinger(TouchUpdate update, long timestamp)
-    {
-        if (update.FingerId < 0 || update.FingerId >= 256) return;
-
-        var point = allFingerPoints[update.FingerId];
-        if (update.IsPressed)
-        {
-            point.X = update.X;
-            point.Y = update.Y;
-            point.Mask = touchSensorMapper.ParseTouchPoint(update.X, update.Y);
-            point.IsActive = true;
-            point.LastUpdateTick = timestamp;
-        }
-        else
-        {
-            point.IsActive = false;
-        }
-    }
+    private List<PdxContact>? _contacts;
 
     protected void HandleFinger(ushort x, ushort y, int fingerId, bool isPressed)
     {
-        // 安全检查，防止越界
-        if (fingerId < 0 || fingerId >= 256) return;
-        lock (touchLock)
+        if ((uint)fingerId > byte.MaxValue) return;
+        lock (Gate)
         {
-            var now = Stopwatch.GetTimestamp();
-            RefreshContacts(now, poll: false);
-            ApplyFinger(new TouchUpdate(x, y, fingerId, isPressed), now);
-            var state = ComputeActiveMask();
-            _touchLatch.Update(state);
-            if (ExclusiveTouchDiagnostics.Enabled)
-            {
-                ExclusiveTouchDiagnostics.Log(
-                    "{0} player={1} finger={2} pressed={3} mask=0x{4:X16}",
-                    DiagnosticName, PlayerNo + 1, fingerId, isPressed, state);
-            }
+            RefreshCalibration();
+            ((IPdxSink)Panel).OnDelta(new PdxContact((byte)fingerId, x, y, isPressed));
         }
     }
 
-    private void HandleUpdates(List<TouchUpdate> updates, string eventName, bool replaceState)
+    protected void HandleFrame(List<TouchUpdate> updates) => Submit(updates, true);
+
+    protected void HandleReleases(List<TouchUpdate> updates) => Submit(updates, false);
+
+    private void Submit(List<TouchUpdate> updates, bool frame)
     {
-        lock (touchLock)
+        lock (Gate)
         {
-            var now = Stopwatch.GetTimestamp();
-            RefreshContacts(now, poll: false);
-            if (replaceState)
+            RefreshCalibration();
+            _contacts ??= new List<PdxContact>(byte.MaxValue);
+            _contacts.Clear();
+            foreach (var point in updates)
             {
-                for (int i = 0; i < allFingerPoints.Length; i++)
+                if ((uint)point.FingerId <= byte.MaxValue)
                 {
-                    allFingerPoints[i].IsActive = false;
+                    _contacts.Add(new PdxContact((byte)point.FingerId, point.X, point.Y, point.IsPressed));
                 }
             }
-            for (int i = 0; i < updates.Count; i++)
-            {
-                ApplyFinger(updates[i], now);
-            }
-
-            var state = ComputeActiveMask();
-            _touchLatch.Update(state);
-            if (ExclusiveTouchDiagnostics.Enabled)
-            {
-                ExclusiveTouchDiagnostics.Log(
-                    "{0} player={1} {2} updates={3} state=0x{4:X16}",
-                    DiagnosticName, PlayerNo + 1, eventName, updates.Count, state);
-            }
-        }
-    }
-
-    protected void HandleFrame(List<TouchUpdate> updates)
-    {
-        HandleUpdates(updates, "frame-commit", replaceState: true);
-    }
-
-    protected void HandleReleases(List<TouchUpdate> updates)
-    {
-        HandleUpdates(updates, "release-commit", replaceState: false);
-    }
-
-    private ulong ComputeActiveMask()
-    {
-        ulong mask = 0;
-        for (int i = 0; i < allFingerPoints.Length; i++)
-        {
-            if (allFingerPoints[i].IsActive)
-                mask |= allFingerPoints[i].Mask;
-        }
-        return mask;
-    }
-    internal override ulong GetTouchState(int player)
-    {
-        if (player != PlayerNo) return 0;
-        lock (touchLock)
-        {
-            var timedOut = RefreshContacts(Stopwatch.GetTimestamp(), poll: true);
-            var state = ComputeActiveMask();
-            _touchLatch.Update(state);
-            var result = _touchLatch.Read();
-            if (ExclusiveTouchDiagnostics.Enabled && (timedOut != null || !_hasDiagnosticRead || result != _lastDiagnosticRead))
-            {
-                ExclusiveTouchDiagnostics.Log(
-                    "{0} player={1} poll state=0x{2:X16} result=0x{3:X16} timeout=[{4}]",
-                    DiagnosticName, PlayerNo + 1, state, result, timedOut);
-                _lastDiagnosticRead = result;
-                _hasDiagnosticRead = true;
-            }
-            return result;
+            IPdxSink sink = Panel;
+            if (frame) sink.OnFrame(_contacts);
+            else sink.OnReleases(_contacts);
         }
     }
 }
@@ -246,7 +252,7 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
 internal static class ExclusiveTouchDiagnostics
 {
     private static readonly object Sync = new();
-    private static StreamWriter writer;
+    private static StreamWriter? writer;
 
     public static bool Enabled => writer != null;
 
@@ -276,7 +282,7 @@ internal static class ExclusiveTouchDiagnostics
         }
     }
 
-    public static void Log(string format, params object[] args)
+    public static void Log(string format, params object?[] args)
     {
         lock (Sync)
         {

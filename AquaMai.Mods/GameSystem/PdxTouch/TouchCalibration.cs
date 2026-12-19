@@ -6,7 +6,7 @@ using global::PdxTouch;
 namespace AquaMai.Mods.GameSystem.PdxTouch;
 
 /// <summary>Tracks host radius edits for one device under its input lock.</summary>
-internal sealed class TouchCalibration(int playerNo)
+internal sealed class TouchCalibration(int playerNo, int timeoutMilliseconds = 20)
 {
     internal const int DefaultRadius = 20;
     internal const float DefaultB = 25;
@@ -31,7 +31,7 @@ internal sealed class TouchCalibration(int playerNo)
         try
         {
             return previous == null
-                ? new TouchSettings(current.Radius, current.A, current.B, current.C, current.D, current.E)
+                ? new TouchSettings(current.Radius, current.A, current.B, current.C, current.D, current.E, timeoutMilliseconds)
                 : new TouchSettings(current.Radius, current.A, current.B, current.C, current.D, current.E,
                     previous.TimeoutMilliseconds, (ushort)previous.MinX, (ushort)previous.MinY,
                     (ushort)previous.MaxX, (ushort)previous.MaxY, previous.SwapAxes);
@@ -40,7 +40,7 @@ internal sealed class TouchCalibration(int playerNo)
         {
             ExclusiveTouchDiagnostics.Log("player={0} invalid calibration: {1}, using {2}", playerNo + 1,
                 ex.ParamName, previous == null ? "defaults" : "previous settings");
-            return previous ?? new TouchSettings(DefaultRadius, b: DefaultB, e: DefaultE);
+            return previous ?? new TouchSettings(DefaultRadius, b: DefaultB, e: DefaultE, timeoutMilliseconds: timeoutMilliseconds);
         }
     }
 }
