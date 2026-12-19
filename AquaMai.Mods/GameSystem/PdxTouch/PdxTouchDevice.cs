@@ -17,6 +17,25 @@ namespace AquaMai.Mods.GameSystem.PdxTouch
         /// <summary>Processes one player's PDX reports.</summary>
         private readonly PdxPanel _panel;
 
+        /// <summary>Only devices created by the host factory follow AquaMai configuration changes.</summary>
+        private Calibration? _hostCalibration;
+
+        /// <summary>Captures the six configured radii without allocating on every read.</summary>
+        private readonly record struct Calibration(in int Radius, in float A, in float B, in float C, in float D, in float E)
+        {
+            // Mono can inline static readonly values even after Config.SetEntryValue writes them.
+            // Read the fields by reference so subsequent changes are visible to the active device.
+            public static Calibration Read() => new(in Options.radius, in Options.aAreaExtraRadius,
+                in Options.bAreaExtraRadius, in Options.cAreaExtraRadius, in Options.dAreaExtraRadius,
+                in Options.eAreaExtraRadius);
+
+            public TouchSettings ToSettings(TouchSettings? previous = null) => previous == null
+                ? new TouchSettings(Radius, A, B, C, D, E)
+                : new TouchSettings(Radius, A, B, C, D, E, previous.TimeoutMilliseconds,
+                    (ushort)previous.MinX, (ushort)previous.MinY, (ushort)previous.MaxX, (ushort)previous.MaxY,
+                    previous.SwapAxes);
+        }
+
         /// <summary>Sequence number used only for opt-in report logging.</summary>
         private long _reportSequence;
 
@@ -39,10 +58,14 @@ namespace AquaMai.Mods.GameSystem.PdxTouch
         /// <param name="playerNo">Zero-based player index.</param>
         /// <param name="locationPath">Device selector.</param>
         public PdxTouchDevice(int playerNo, string? locationPath)
-            : this(playerNo, new UsbConnectionOptions(identifier: locationPath),
-                new TouchSettings(Options.radius, Options.aAreaExtraRadius, Options.bAreaExtraRadius,
-                    Options.cAreaExtraRadius, Options.dAreaExtraRadius, Options.eAreaExtraRadius))
+            : this(playerNo, locationPath, Calibration.Read())
         {
+        }
+
+        private PdxTouchDevice(int playerNo, string? locationPath, Calibration calibration)
+            : this(playerNo, new UsbConnectionOptions(identifier: locationPath), calibration.ToSettings())
+        {
+            _hostCalibration = calibration;
         }
 
         /// <summary>Creates a player-specific transport and latch.</summary>
@@ -76,6 +99,35 @@ namespace AquaMai.Mods.GameSystem.PdxTouch
             }
         }
 
+        /// <summary>Applies changed radii under the input lock, including while a finger is stationary.</summary>
+        private void RefreshCalibration()
+        {
+            if (_hostCalibration is not { } previous)
+            {
+                return;
+            }
+
+            var current = Calibration.Read();
+            if (current == previous)
+            {
+                return;
+            }
+
+            // Remember rejected values too, so a bad edit cannot throw on every report.
+            _hostCalibration = current;
+            TouchSettings settings;
+            try
+            {
+                settings = current.ToSettings(_panel.Settings);
+            }
+            catch (ArgumentOutOfRangeException ex)
+            {
+                ExclusiveTouchDiagnostics.Log("PDX player={0} invalid calibration: {1}", PlayerNo + 1, ex.Message);
+                return;
+            }
+            ConfigureTouch(settings);
+        }
+
         /// <inheritdoc/>
         protected override string DiagnosticName => _panel.IsAt32 ? "PDX-AT32" : "PDX";
 
@@ -103,6 +155,7 @@ namespace AquaMai.Mods.GameSystem.PdxTouch
         {
             lock (_gate)
             {
+                RefreshCalibration();
                 var accepted = _panel.Feed(data, bytesRead);
                 if (ExclusiveTouchDiagnostics.Enabled)
                 {
@@ -123,6 +176,7 @@ namespace AquaMai.Mods.GameSystem.PdxTouch
             }
             lock (_gate)
             {
+                RefreshCalibration();
                 _panel.Poll();
                 return _latch.Read();
             }
