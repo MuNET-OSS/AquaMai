@@ -98,10 +98,10 @@ public sealed class NproDevice : IDisposable
                 {
                     _hasLastTopLed = false;
                     _lastTxTicks = Clock.ElapsedMilliseconds;
+                    Interlocked.Exchange(ref _device, device)?.Dispose();
+                    _stopping = false;
+                    StartReadThread(device);
                 }
-                Interlocked.Exchange(ref _device, device)?.Dispose();
-                _stopping = false;
-                StartReadThread(device);
                 return true;
             }
             catch (Exception e)
@@ -116,9 +116,10 @@ public sealed class NproDevice : IDisposable
 
     private void StartReadThread(NproWinUsb device)
     {
-        _readThread = new Thread(() => ReadLoop(device))
+        var reader = new Thread(() => ReadLoop(device))
             { IsBackground = true, Name = $"NPro-Read-{_player + 1}P" };
-        _readThread.Start();
+        reader.Start();
+        _readThread = reader;
     }
 
     private void ReadLoop(NproWinUsb device)
@@ -167,14 +168,30 @@ public sealed class NproDevice : IDisposable
 
     public void Disconnect()
     {
-        _stopping = true;
-        var device = Interlocked.Exchange(ref _device, null);
+        NproWinUsb device;
+        Thread reader;
         lock (_writeLock)
         {
+            _stopping = true;
+            device = Interlocked.Exchange(ref _device, null);
+            reader = _readThread;
             _hasLastTopLed = false;
         }
-        device?.Dispose();
-        _readThread = null;
+
+        try
+        {
+            device?.Dispose();
+        }
+        finally
+        {
+            // 写入失败时句柄可能已关闭，但读线程仍在上报。清空 latch 前必须等它退出。
+            // 不持有写锁等待，避免阻塞 MarkDisconnected 或回调中的灯光操作。
+            if (reader != null && reader != Thread.CurrentThread)
+            {
+                reader.Join();
+                Interlocked.CompareExchange(ref _readThread, null, reader);
+            }
+        }
     }
 
     private void MarkDisconnected(NproWinUsb device)
