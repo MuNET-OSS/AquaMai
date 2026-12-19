@@ -66,7 +66,11 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
     /// <inheritdoc/>
     protected override void ReceiveReport(byte[] data, int bytesRead)
     {
-        OnTouchData(data);
+        // Legacy callbacks have no length argument and can only consume a full buffer.
+        if (bytesRead > 0 && bytesRead == data.Length)
+        {
+            OnTouchData(data);
+        }
     }
 
     protected abstract void OnTouchData(byte[] data);

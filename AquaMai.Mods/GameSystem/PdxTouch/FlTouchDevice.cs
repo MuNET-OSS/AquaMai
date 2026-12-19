@@ -503,18 +503,32 @@ internal sealed class FlTouchDevice(int playerNo, string locationPath) : Exclusi
         return true;
     }
 
-    protected override void OnTouchData(byte[] data)
+    protected override void ReceiveReport(byte[] data, int bytesRead)
     {
         lock (reportLock)
         {
-            OnTouchDataCore(data);
+            if (bytesRead <= 0 || bytesRead > data.Length || data[0] != ReportId) return;
+
+            // 校验本包实际使用的槽位，允许省略尾部填充。丢包后不能把后续分片拼到旧帧。
+            if (bytesRead < SlotStart)
+            {
+                ResetFrameState();
+                return;
+            }
+
+            int contacts = data[1] == 0 ? remaining : data[1];
+            if (bytesRead < SlotStart + Math.Min(contacts, slotsPerReport) * slotSize)
+            {
+                ResetFrameState();
+                return;
+            }
+
+            OnTouchData(data);
         }
     }
 
-    private void OnTouchDataCore(byte[] data)
+    protected override void OnTouchData(byte[] data)
     {
-        if (data[0] != ReportId) return;
-
         reportSequence++;
         var diagnosticsEnabled = ExclusiveTouchDiagnostics.Enabled;
         int count = data[1];
