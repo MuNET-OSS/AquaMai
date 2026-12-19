@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using MelonLoader;
+using global::PdxTouch;
 
 namespace AquaMai.Mods.GameSystem.ExclusiveTouch;
 
@@ -15,9 +16,12 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
     : ExclusiveTouchTransport(playerNo, new global::PdxTouch.UsbConnectionOptions(vid, pid, identifier), packetSize)
 {
     private TouchSensorMapper touchSensorMapper;
+    private TouchSettings calibration;
 
     private class TouchPoint
     {
+        public ushort X;
+        public ushort Y;
         public ulong Mask;
         public long LastUpdateTick;
         public bool IsActive;
@@ -54,12 +58,41 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
     /// <inheritdoc/>
     protected override void InitializeTouchState()
     {
-        touchSensorMapper = new TouchSensorMapper(minX, minY, maxX, maxY, radius, flip,
-            aExtraRadius, bExtraRadius, cExtraRadius, dExtraRadius, eExtraRadius);
+        calibration = ReadCalibration(null);
+        touchSensorMapper = CreateMapper(calibration);
 
         for (int i = 0; i < 256; i++)
         {
             allFingerPoints[i] = new TouchPoint();
+        }
+    }
+
+    /// <summary>Only the radii can change here. The device retains its axes and timeout.</summary>
+    /// <returns>Null for fixed radii or the same settings instance until the radii change.</returns>
+    private protected virtual TouchSettings ReadCalibration(TouchSettings current) => current;
+
+    private TouchSensorMapper CreateMapper(TouchSettings settings) =>
+        new(minX, minY, maxX, maxY, settings?.Radius ?? radius, flip,
+            settings?.A ?? aExtraRadius, settings?.B ?? bExtraRadius, settings?.C ?? cExtraRadius,
+            settings?.D ?? dExtraRadius, settings?.E ?? eExtraRadius);
+
+    /// <summary>Remaps live contacts under touchLock without extending their lifetime.</summary>
+    private void RefreshCalibration(long now)
+    {
+        var updated = ReadCalibration(calibration);
+        if (updated == calibration) return;
+
+        calibration = updated;
+        touchSensorMapper = CreateMapper(updated);
+        foreach (var point in allFingerPoints)
+        {
+            if (!point.IsActive) continue;
+            if (now - point.LastUpdateTick > TouchTimeoutTicks)
+            {
+                point.IsActive = false;
+                continue;
+            }
+            point.Mask = touchSensorMapper.ParseTouchPoint(point.X, point.Y);
         }
     }
 
@@ -82,6 +115,8 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
         var point = allFingerPoints[update.FingerId];
         if (update.IsPressed)
         {
+            point.X = update.X;
+            point.Y = update.Y;
             point.Mask = touchSensorMapper.ParseTouchPoint(update.X, update.Y);
             point.IsActive = true;
             point.LastUpdateTick = timestamp;
@@ -98,7 +133,9 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
         if (fingerId < 0 || fingerId >= 256) return;
         lock (touchLock)
         {
-            ApplyFinger(new TouchUpdate(x, y, fingerId, isPressed), Stopwatch.GetTimestamp());
+            var now = Stopwatch.GetTimestamp();
+            RefreshCalibration(now);
+            ApplyFinger(new TouchUpdate(x, y, fingerId, isPressed), now);
             var state = ComputeActiveMask();
             _touchLatch.Update(state);
             if (ExclusiveTouchDiagnostics.Enabled)
@@ -115,6 +152,7 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
         lock (touchLock)
         {
             var now = Stopwatch.GetTimestamp();
+            RefreshCalibration(now);
             if (replaceState)
             {
                 for (int i = 0; i < allFingerPoints.Length; i++)
@@ -164,6 +202,7 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
         lock (touchLock)
         {
             var now = Stopwatch.GetTimestamp();
+            RefreshCalibration(now);
             var diagnosticsEnabled = ExclusiveTouchDiagnostics.Enabled;
             StringBuilder timedOut = null;
             for (int i = 0; i < allFingerPoints.Length; i++)
