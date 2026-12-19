@@ -2,7 +2,6 @@ using System;
 using AquaMai.Mods.GameSystem.ExclusiveTouch;
 using AquaMai.Mods.GameSystem.Lib;
 using global::PdxTouch;
-using Options = AquaMai.Mods.GameSystem.PdxTouch.PdxTouch;
 
 #nullable enable
 namespace AquaMai.Mods.GameSystem.PdxTouch
@@ -18,23 +17,7 @@ namespace AquaMai.Mods.GameSystem.PdxTouch
         private readonly PdxPanel _panel;
 
         /// <summary>Only devices created by the host factory follow AquaMai configuration changes.</summary>
-        private Calibration? _hostCalibration;
-
-        /// <summary>Captures the six configured radii without allocating on every read.</summary>
-        private readonly record struct Calibration(in int Radius, in float A, in float B, in float C, in float D, in float E)
-        {
-            // Mono can inline static readonly values even after Config.SetEntryValue writes them.
-            // Read the fields by reference so subsequent changes are visible to the active device.
-            public static Calibration Read() => new(in Options.radius, in Options.aAreaExtraRadius,
-                in Options.bAreaExtraRadius, in Options.cAreaExtraRadius, in Options.dAreaExtraRadius,
-                in Options.eAreaExtraRadius);
-
-            public TouchSettings ToSettings(TouchSettings? previous = null) => previous == null
-                ? new TouchSettings(Radius, A, B, C, D, E)
-                : new TouchSettings(Radius, A, B, C, D, E, previous.TimeoutMilliseconds,
-                    (ushort)previous.MinX, (ushort)previous.MinY, (ushort)previous.MaxX, (ushort)previous.MaxY,
-                    previous.SwapAxes);
-        }
+        private readonly TouchCalibration? _hostCalibration;
 
         /// <summary>Sequence number used only for opt-in report logging.</summary>
         private long _reportSequence;
@@ -58,12 +41,12 @@ namespace AquaMai.Mods.GameSystem.PdxTouch
         /// <param name="playerNo">Zero-based player index.</param>
         /// <param name="locationPath">Device selector.</param>
         public PdxTouchDevice(int playerNo, string? locationPath)
-            : this(playerNo, locationPath, Calibration.Read())
+            : this(playerNo, locationPath, new TouchCalibration(playerNo))
         {
         }
 
-        private PdxTouchDevice(int playerNo, string? locationPath, Calibration calibration)
-            : this(playerNo, new UsbConnectionOptions(identifier: locationPath), calibration.ToSettings())
+        private PdxTouchDevice(int playerNo, string? locationPath, TouchCalibration calibration)
+            : this(playerNo, new UsbConnectionOptions(identifier: locationPath), calibration.Read())
         {
             _hostCalibration = calibration;
         }
@@ -102,30 +85,11 @@ namespace AquaMai.Mods.GameSystem.PdxTouch
         /// <summary>Applies changed radii under the input lock, including while a finger is stationary.</summary>
         private void RefreshCalibration()
         {
-            if (_hostCalibration is not { } previous)
+            var settings = _hostCalibration?.Read(_panel.Settings);
+            if (settings != null && settings != _panel.Settings)
             {
-                return;
+                ConfigureTouch(settings);
             }
-
-            var current = Calibration.Read();
-            if (current == previous)
-            {
-                return;
-            }
-
-            // Remember rejected values too, so a bad edit cannot throw on every report.
-            _hostCalibration = current;
-            TouchSettings settings;
-            try
-            {
-                settings = current.ToSettings(_panel.Settings);
-            }
-            catch (ArgumentOutOfRangeException ex)
-            {
-                ExclusiveTouchDiagnostics.Log("PDX player={0} invalid calibration: {1}", PlayerNo + 1, ex.Message);
-                return;
-            }
-            ConfigureTouch(settings);
         }
 
         /// <inheritdoc/>
