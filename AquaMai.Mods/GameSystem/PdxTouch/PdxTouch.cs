@@ -1,6 +1,17 @@
+using System;
+using System.IO;
+using System.Text;
 using AquaMai.Config.Attributes;
-using AquaMai.Mods.GameSystem.ExclusiveTouch;
+using AquaMai.Core;
+using AquaMai.Core.Helpers;
+using AquaMai.Mods.GameSettings;
+using MelonLoader;
+using UnityEngine;
+using global::PdxTouch;
+using global::PdxTouch.Sdk;
+using global::PdxTouch.Sdk.Windows;
 
+#nullable enable
 namespace AquaMai.Mods.GameSystem.PdxTouch;
 
 [ConfigCollapseNamespace]
@@ -48,9 +59,118 @@ public class PdxTouch
 
     public static void OnBeforeEnableCheck()
     {
-        ExclusiveTouchDiagnostics.Configure(diagnosticLog);
-        ExclusiveTouchHost.StartDevices("PdxTouch", path1p, path2p,
-            (playerNo, path) => new PdxTouchDevice(playerNo, path),
-            (playerNo, path) => new FlTouchDevice(playerNo, path));
+        var settings = CreateSettings();
+        var log = diagnosticLog ? OpenLog() : null;
+        var first = !string.IsNullOrWhiteSpace(path1p);
+        var second = !string.IsNullOrWhiteSpace(path2p);
+        if (first || !second)
+        {
+            RegisterPlayer(0, path1p, settings, log);
+        }
+        if (second)
+        {
+            RegisterPlayer(1, path2p, settings, log);
+        }
+        if (log != null)
+        {
+            Application.quitting += log.Dispose;
+        }
+    }
+
+    private static TouchSettings CreateSettings()
+    {
+        try
+        {
+            return new TouchSettings(radius, aAreaExtraRadius, bAreaExtraRadius, cAreaExtraRadius,
+                dAreaExtraRadius, eAreaExtraRadius);
+        }
+        catch (ArgumentOutOfRangeException ex)
+        {
+            MelonLogger.Warning($"[PdxTouch] Invalid {ex.ParamName}, using default radii");
+            return new TouchSettings(20, b: 25, e: 30);
+        }
+    }
+
+    private static void RegisterPlayer(int playerNo, string identifier, TouchSettings settings, TextWriter? log)
+    {
+        TouchDevice? device = null;
+        var quitting = false;
+
+        void Shutdown()
+        {
+            quitting = true;
+            try
+            {
+                device?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                MelonLogger.Error($"[PdxTouch] Failed to close {playerNo + 1}P: {ex}");
+            }
+        }
+
+        try
+        {
+            var options = new TouchDeviceOptions(settings, connection: new UsbConnectionOptions(identifier: identifier));
+            device = TouchDeviceFactory.Create(options);
+            var latch = new InputLatch();
+            var adjusted = false;
+            ulong state = 0;
+            Action snapshot = () => state = latch.Read();
+
+            // The SDK serializes these callbacks and the snapshot, including between-frame pulses.
+            device.StateChanged += latch.Update;
+            device.Disconnected += latch.Clear;
+            if (log != null)
+            {
+                device.Diagnostic += message => log.WriteLine($"{DateTime.UtcNow:O} player={playerNo + 1} {message}");
+            }
+
+            // A registered provider takes over this player's panel and cannot be removed.
+            device.Start();
+            Application.quitting += Shutdown;
+            TouchStatusProvider.RegisterTouchStatusProvider(playerNo, requestedPlayer =>
+            {
+                if (quitting || requestedPlayer != playerNo) return 0;
+
+                // Only the game thread may patch JudgeAdjust. Reconnects must not add another offset.
+                if (!adjusted && device.IsConnected)
+                {
+                    adjusted = true;
+                    JudgeAdjust.shouldEnableImplicitly = true;
+                    Startup.ApplyPatch(typeof(JudgeAdjust));
+                    if (playerNo == 0) JudgeAdjust.b_1P += 1.0;
+                    else JudgeAdjust.b_2P += 1.0;
+                    MelonLogger.Msg($"[PdxTouch] {playerNo + 1}P connected");
+                }
+
+                device.Poll(snapshot);
+                return state;
+            });
+        }
+        catch (Exception ex)
+        {
+            Application.quitting -= Shutdown;
+            MelonLogger.Error($"[PdxTouch] Failed to register {playerNo + 1}P: {ex}");
+            Shutdown();
+        }
+    }
+
+    private static TextWriter? OpenLog()
+    {
+        try
+        {
+            var directory = Path.Combine(Environment.CurrentDirectory, "UserData");
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, "AquaMaiTouch.log");
+            var writer = new StreamWriter(path, append: true, Encoding.UTF8) { AutoFlush = true };
+            MelonLogger.Msg($"[PdxTouch] Diagnostic log: {path}");
+            return TextWriter.Synchronized(writer);
+        }
+        catch (Exception ex)
+        {
+            MelonLogger.Error($"[PdxTouch] Cannot open diagnostic log: {ex.Message}");
+            return null;
+        }
     }
 }

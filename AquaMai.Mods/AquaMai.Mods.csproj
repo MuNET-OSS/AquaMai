@@ -32,6 +32,19 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../ThirdParty/PdxTouch/Runtime/*.cs" Link="PdxTouch/Runtime/%(Filename)%(Extension)" />
+    <Compile Include="../ThirdParty/PdxTouch/Sdk/*.cs" Link="PdxTouch/Sdk/%(Filename)%(Extension)" />
+    <Compile Include="../ThirdParty/PdxTouch/Windows/*.cs" Link="PdxTouch/Windows/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Target Name="CheckPdxTouch" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('../ThirdParty/PdxTouch/Runtime/PdxPanel.cs')
+                      Or !Exists('../ThirdParty/PdxTouch/Sdk/TouchDevice.cs')
+                      Or !Exists('../ThirdParty/PdxTouch/Windows/TouchDeviceFactory.cs')"
+           Text="PdxTouch is missing. Run git submodule update --init --recursive." />
+  </Target>
+
+  <ItemGroup>
     <ProjectReference Include="../AquaMai.Config/AquaMai.Config.csproj" />
     <ProjectReference Include="../AquaMai.Core/AquaMai.Core.csproj" />
   </ItemGroup>

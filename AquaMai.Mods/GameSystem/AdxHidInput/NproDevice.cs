@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Threading;
 using Comio;
 using MelonLoader;
-using AquaMai.Mods.GameSystem.Lib;
 
 namespace AquaMai.Mods.GameSystem.AdxHidInput;
 
@@ -22,8 +21,6 @@ namespace AquaMai.Mods.GameSystem.AdxHidInput;
 /// </summary>
 public sealed class NproDevice : IDisposable
 {
-    private static readonly Guid GameInterfaceGuid = new("7F2A9C41-5E3B-4D8A-9F16-3C7E5B2D9A48");
-
     // SEGA 灯板协议（Comio.BD15070_4）
     private const byte Sync = 0xE0;
     private const byte Escape = 0xD0;
@@ -49,7 +46,7 @@ public sealed class NproDevice : IDisposable
     private readonly object _writeLock = new();
     private readonly Action<ulong, byte, byte> _onInput;
 
-    private WinUsbIo.Device _device;
+    private NproWinUsb _device;
     private Thread _readThread;
     private volatile bool _stopping;
 
@@ -81,12 +78,10 @@ public sealed class NproDevice : IDisposable
     {
         if (IsConnected) return true;
 
-        var targetPid = _player == 0 ? 0x5751 : 0x5752;
-        List<WinUsbIo.DevicePath> paths;
+        List<string> paths;
         try
         {
-            paths = WinUsbIo.EnumerateWinUsbInterfaces(
-                (ushort)0x2E3C, (ushort)targetPid, 0, "NoronDX GAME", GameInterfaceGuid);
+            paths = NproWinUsb.EnumerateGamePaths(_player);
         }
         catch (Exception e)
         {
@@ -96,20 +91,17 @@ public sealed class NproDevice : IDisposable
 
         foreach (var path in paths)
         {
-            // 1P/2P 靠 PID 区分：HID 接口已移除，字符串描述符不再带 1P/2P 之外的信息。
-            if (path.Pid != targetPid) continue;
-
             try
             {
-                var device = WinUsbIo.Device.Open(path.Path);
+                var device = NproWinUsb.Open(path);
                 lock (_writeLock)
                 {
                     _hasLastTopLed = false;
                     _lastTxTicks = Clock.ElapsedMilliseconds;
+                    Interlocked.Exchange(ref _device, device)?.Dispose();
+                    _stopping = false;
+                    StartReadThread(device);
                 }
-                Interlocked.Exchange(ref _device, device)?.Dispose();
-                _stopping = false;
-                StartReadThread(device);
                 return true;
             }
             catch (Exception e)
@@ -122,14 +114,15 @@ public sealed class NproDevice : IDisposable
         return false;
     }
 
-    private void StartReadThread(WinUsbIo.Device device)
+    private void StartReadThread(NproWinUsb device)
     {
-        _readThread = new Thread(() => ReadLoop(device))
+        var reader = new Thread(() => ReadLoop(device))
             { IsBackground = true, Name = $"NPro-Read-{_player + 1}P" };
-        _readThread.Start();
+        reader.Start();
+        _readThread = reader;
     }
 
-    private void ReadLoop(WinUsbIo.Device device)
+    private void ReadLoop(NproWinUsb device)
     {
         var buffer = new byte[256];
         var pending = new List<byte>(512);
@@ -141,20 +134,20 @@ public sealed class NproDevice : IDisposable
             int read;
             try
             {
-                read = device.Read(buffer, 0, buffer.Length, 200);
+                read = device.Read(buffer, 200);
             }
             catch
             {
                 break;
             }
 
-            if (read < 0) break; // 设备断开
+            if (read < 0 || !ReferenceEquals(Volatile.Read(ref _device), device)) break;
             if (read == 0) continue; // 超时，重新挂一个 pending 读
 
             for (var i = 0; i < read; i++) pending.Add(buffer[i]);
 
             // bulk 是字节流：按固定 8 字节重组，避免把多笔报告当成一笔。
-            while (pending.Count >= InputReportLength)
+            while (pending.Count >= InputReportLength && ReferenceEquals(Volatile.Read(ref _device), device))
             {
                 ulong touch = 0;
                 for (var i = 0; i < 6; i++) touch |= (ulong)pending[i] << (i * 8);
@@ -175,18 +168,33 @@ public sealed class NproDevice : IDisposable
 
     public void Disconnect()
     {
-        _stopping = true;
-        var device = Interlocked.Exchange(ref _device, null);
+        NproWinUsb device;
+        Thread reader;
         lock (_writeLock)
         {
+            _stopping = true;
+            device = Interlocked.Exchange(ref _device, null);
+            reader = _readThread;
             _hasLastTopLed = false;
         }
-        device?.Abort();
-        device?.Dispose();
-        _readThread = null;
+
+        try
+        {
+            device?.Dispose();
+        }
+        finally
+        {
+            // 写入失败时句柄可能已关闭，但读线程仍在上报。清空 latch 前必须等它退出。
+            // 不持有写锁等待，避免阻塞 MarkDisconnected 或回调中的灯光操作。
+            if (reader != null && reader != Thread.CurrentThread)
+            {
+                reader.Join();
+                Interlocked.CompareExchange(ref _readThread, null, reader);
+            }
+        }
     }
 
-    private void MarkDisconnected(WinUsbIo.Device device)
+    private void MarkDisconnected(NproWinUsb device)
     {
         if (!ReferenceEquals(Interlocked.CompareExchange(ref _device, null, device), device)) return;
         lock (_writeLock)
@@ -309,7 +317,7 @@ public sealed class NproDevice : IDisposable
         Buffer.BlockCopy(encoded, 0, frame, 0, n);
         try
         {
-            if (device.Write(frame, 0, frame.Length, 100) != frame.Length)
+            if (device.Write(frame, 100) != frame.Length)
             {
                 _hasLastTopLed = false;
                 if (ReferenceEquals(Interlocked.CompareExchange(ref _device, null, device), device))
