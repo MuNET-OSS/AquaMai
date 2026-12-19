@@ -509,16 +509,25 @@ internal sealed class FlTouchDevice(int playerNo, string locationPath) : Exclusi
         {
             if (bytesRead <= 0 || bytesRead > data.Length || data[0] != ReportId) return;
 
-            // 校验本包实际使用的槽位，允许省略尾部填充。丢包后不能把后续分片拼到旧帧。
-            if (bytesRead < SlotStart)
+            // 只要求帧头和实际使用的槽位完整。报告截断时丢弃未完成的帧，允许省略尾部填充。
+            reportSequence++;
+            int required = SlotStart;
+            if (bytesRead >= SlotStart)
             {
-                ResetFrameState();
-                return;
+                int contacts = data[1] == 0 ? remaining : data[1];
+                required += Math.Min(contacts, slotsPerReport) * slotSize;
             }
 
-            int contacts = data[1] == 0 ? remaining : data[1];
-            if (bytesRead < SlotStart + Math.Min(contacts, slotsPerReport) * slotSize)
+            if (bytesRead < required)
             {
+                if (ExclusiveTouchDiagnostics.Enabled)
+                {
+                    ExclusiveTouchDiagnostics.Log(
+                        "FL player={0} layout={1} report={2} {3} bytes={4} required={5} drop-pending={6}",
+                        PlayerNo + 1, reportLayout, reportSequence,
+                        bytesRead < SlotStart ? "truncated-header" : "truncated-slots",
+                        bytesRead, required, pendingUpdates.Count);
+                }
                 ResetFrameState();
                 return;
             }
@@ -529,7 +538,6 @@ internal sealed class FlTouchDevice(int playerNo, string locationPath) : Exclusi
 
     protected override void OnTouchData(byte[] data)
     {
-        reportSequence++;
         var diagnosticsEnabled = ExclusiveTouchDiagnostics.Enabled;
         int count = data[1];
         int remainingBefore = remaining;
