@@ -1,103 +1,130 @@
 using System;
-using System.Collections.Generic;
 using AquaMai.Mods.GameSystem.ExclusiveTouch;
 using AquaMai.Mods.GameSystem.Lib;
-using PdxTouchConfig = AquaMai.Mods.GameSystem.PdxTouch.PdxTouch;
+using global::PdxTouch;
+using Options = AquaMai.Mods.GameSystem.PdxTouch.PdxTouch;
 
-namespace AquaMai.Mods.GameSystem.PdxTouch;
-
-internal sealed partial class PdxTouchDevice(int playerNo, string locationPath) : ExclusiveTouchBase(
-    playerNo,
-    vid: 0x3356,
-    pid: 0x3003,
-    identifier: locationPath,
-    packetSize: 64,
-    minX: 18432,
-    minY: 0,
-    maxX: 0,
-    maxY: 32767,
-    flip: true,
-    PdxTouchConfig.radius,
-    PdxTouchConfig.aAreaExtraRadius,
-    PdxTouchConfig.bAreaExtraRadius,
-    PdxTouchConfig.cAreaExtraRadius,
-    PdxTouchConfig.dAreaExtraRadius,
-    PdxTouchConfig.eAreaExtraRadius)
+#nullable enable
+namespace AquaMai.Mods.GameSystem.PdxTouch
 {
-    private const byte ReportId = 2;
-    private const int MaxContacts = 40;
-    private const int SlotsPerReport = 6;
-
-    private enum PdxKind
+    /// <summary>Publishes decoded masks through the existing per-player input latch.</summary>
+    internal sealed class PdxTouchDevice : ExclusiveTouchTransport
     {
-        New,
-        OldAt32,
-    }
+        /// <summary>Serializes input, configuration and the consuming read.</summary>
+        private readonly object _gate = new();
+        /// <summary>Retains brief touches until the player's next poll.</summary>
+        private readonly InputLatch _latch = new();
+        /// <summary>Processes one player's PDX reports.</summary>
+        private readonly PdxPanel _panel;
 
-    private PdxKind kind;
-    private int reportSequence;
-    private int remaining;
-    private readonly List<TouchUpdate> pendingUpdates = new(MaxContacts);
-    private readonly List<TouchUpdate> releaseUpdates = new(SlotsPerReport);
-    private readonly object reportLock = new();
+        /// <summary>Sequence number used only for opt-in report logging.</summary>
+        private long _reportSequence;
 
-    protected override string DiagnosticName => kind == PdxKind.OldAt32 ? "PDX-AT32" : "PDX";
+        /// <summary>Gets the immutable USB policy for the next connection attempt.</summary>
+        public UsbConnectionOptions ConnectionSettings => NextConnection;
 
-    protected override TouchEndpoint ResolveEndpoint(WinUsbIo.DevicePath devicePath)
-    {
-        // Ep02 是原 PDX，Ep01 是 AT32 的旧 PDX
-        if (devicePath.InterfaceNumber == 1)
+        /// <summary>Gets the active immutable touch configuration.</summary>
+        public TouchSettings CurrentTouchSettings
         {
-            kind = PdxKind.New;
-            return new TouchEndpoint(1, 0x82);
-        }
-
-        if (devicePath.InterfaceNumber == 0)
-        {
-            kind = PdxKind.OldAt32;
-            return new TouchEndpoint(0, 0x81);
-        }
-
-        throw new InvalidOperationException($"PDX device has unsupported interface {devicePath.InterfaceNumber}");
-    }
-
-    protected override void OnDeviceConnected()
-    {
-        lock (reportLock)
-        {
-            ResetFrameState();
-        }
-    }
-
-    protected override void OnDeviceDisconnected()
-    {
-        lock (reportLock)
-        {
-            ResetFrameState();
-        }
-    }
-
-    private void ResetFrameState()
-    {
-        remaining = 0;
-        pendingUpdates.Clear();
-        releaseUpdates.Clear();
-    }
-
-    protected override void OnTouchData(byte[] data)
-    {
-        lock (reportLock)
-        {
-            switch (kind)
+            get
             {
-                case PdxKind.New:
-                    OnNewTouchData(data);
-                    break;
-                case PdxKind.OldAt32:
-                    OnOldTouchData(data);
-                    break;
-                default:
-                    throw new InvalidOperationException($"Unsupported PDX kind: {kind}");
+                lock (_gate)
+                {
+                    return _panel.Settings;
+                }
+            }
+        }
+
+        /// <summary>Preserves the existing device factory signature and configured defaults.</summary>
+        /// <param name="playerNo">Zero-based player index.</param>
+        /// <param name="locationPath">Device selector.</param>
+        public PdxTouchDevice(int playerNo, string? locationPath)
+            : this(playerNo, new UsbConnectionOptions(identifier: locationPath),
+                new TouchSettings(Options.radius, Options.aAreaExtraRadius, Options.bAreaExtraRadius,
+                    Options.cAreaExtraRadius, Options.dAreaExtraRadius, Options.eAreaExtraRadius))
+        {
+        }
+
+        /// <summary>Creates a player-specific transport and latch.</summary>
+        /// <param name="playerNo">Zero-based player index.</param>
+        /// <param name="connection">USB settings for the first attempt.</param>
+        /// <param name="settings">Initial touch settings.</param>
+        /// <param name="clock">Optional Stopwatch-compatible replay clock.</param>
+        /// <exception cref="ArgumentNullException">Required settings are missing.</exception>
+        public PdxTouchDevice(int playerNo, UsbConnectionOptions connection, TouchSettings settings, Func<long>? clock = null)
+            : base(playerNo, connection ?? throw new ArgumentNullException(nameof(connection)), PdxDecoder.ReportSize)
+        {
+            _panel = new PdxPanel(settings, (mask, ticks) => _latch.Update(mask), clock);
+        }
+
+        /// <summary>Stages USB parameters for the next connection attempt.</summary>
+        /// <param name="options">Complete replacement policy.</param>
+        /// <exception cref="ArgumentNullException">Missing options.</exception>
+        public void ConfigureConnection(UsbConnectionOptions options)
+        {
+            NextConnection = options ?? throw new ArgumentNullException(nameof(options));
+        }
+
+        /// <summary>Immediately remaps held contacts and applies the new lifetime.</summary>
+        /// <param name="settings">Replacement touch policy.</param>
+        /// <exception cref="ArgumentNullException">Missing settings.</exception>
+        public void ConfigureTouch(TouchSettings settings)
+        {
+            lock (_gate)
+            {
+                _panel.Configure(settings);
+            }
+        }
+
+        /// <inheritdoc/>
+        protected override string DiagnosticName => _panel.IsAt32 ? "PDX-AT32" : "PDX";
+
+        /// <inheritdoc/>
+        protected override TouchEndpoint ResolveEndpoint(WinUsbIo.DevicePath devicePath)
+        {
+            lock (_gate)
+            {
+                return new TouchEndpoint(devicePath.InterfaceNumber, _panel.Bind(devicePath.InterfaceNumber));
+            }
+        }
+
+        /// <inheritdoc/>
+        protected override void OnDeviceDisconnected()
+        {
+            lock (_gate)
+            {
+                _panel.Disconnect();
+                _latch.Clear();
+            }
+        }
+
+        /// <inheritdoc/>
+        protected override void ReceiveReport(byte[] data, int bytesRead)
+        {
+            lock (_gate)
+            {
+                var accepted = _panel.Feed(data, bytesRead);
+                if (ExclusiveTouchDiagnostics.Enabled)
+                {
+                    ExclusiveTouchDiagnostics.Log(
+                        "{0} player={1} report={2} bytes={3} accepted={4} mask=0x{5:X16} raw={6}",
+                        DiagnosticName, PlayerNo + 1, ++_reportSequence, bytesRead, accepted, _panel.Mask,
+                        BitConverter.ToString(data, 0, bytesRead));
+                }
+            }
+        }
+
+        /// <inheritdoc/>
+        internal override ulong GetTouchState(int player)
+        {
+            if (player != PlayerNo)
+            {
+                return 0;
+            }
+            lock (_gate)
+            {
+                _panel.Poll();
+                return _latch.Read();
             }
         }
     }
