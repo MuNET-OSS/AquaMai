@@ -44,21 +44,6 @@
 1. Copy `Output/AquaMai.dll` to `Mods` folder.
 1. Configure and copy `AquaMai.toml` to the same folder as your game executable: `Sinmai.exe`
 
-### PDX integration check
-
-After the Release build, run the following commands on Windows.
-
-```powershell
-dotnet build Tests/PdxTouch/PdxTouch.Smoke.csproj -c Release
-./Tests/PdxTouch/bin/Release/net472/PdxTouch.Smoke.exe
-```
-
-The executable loads the embedded Mods assembly through AquaMai's loader.
-It checks the real player slot, latch, both report layouts, short transfers,
-live calibration, expiry and disconnects without opening WinUSB. A passing
-run prints `PDX_PACKAGED_MOD_PASSED`. It does not start the game, install
-patches or test a physical device.
-
 ## Relevant Links
 
 * [MelonLoader Wiki](https://melonwiki.xyz/#/modders/quickstart)

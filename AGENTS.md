@@ -18,7 +18,6 @@ AquaMai/
 ├── AquaMai.ErrorReport/      # Standalone crash report WinForms app
 ├── MuMod/                    # Separate auto-updater mod (downloads + signature-verifies AquaMai)
 ├── ThirdParty/               # External source dependencies managed as Git submodules
-├── Tests/                    # Standalone tests for the packaged mod
 ├── Libs/                     # Game DLLs (Assembly-CSharp, UnityEngine, etc.) — gitignored contents
 └── Output/                   # Build artifacts
 ```

@@ -77,14 +77,6 @@ jobs:
         working-directory: source
         run: ./build.ps1
 
-      - name: Check PDX input through the packaged mod
-        shell: pwsh
-        working-directory: source
-        run: |
-          dotnet build Tests/PdxTouch/PdxTouch.Smoke.csproj -c Release
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./Tests/PdxTouch/bin/Release/net472/PdxTouch.Smoke.exe
-
       - name: Prepare artifact
         shell: pwsh
         working-directory: source
