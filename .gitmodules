@@ -1,0 +1,3 @@
+[submodule "ThirdParty/PdxTouch.Core"]
+	path = ThirdParty/PdxTouch.Core
+	url = ../PdxTouch.Core

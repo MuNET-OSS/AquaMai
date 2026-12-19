@@ -32,6 +32,15 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../ThirdParty/PdxTouch.Core/Runtime/*.cs" Link="PdxTouch.Core/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Target Name="CheckPdxTouchCore" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('../ThirdParty/PdxTouch.Core/Runtime/PdxPanel.cs')"
+           Text="PdxTouch.Core is missing. Run git submodule update --init --recursive." />
+  </Target>
+
+  <ItemGroup>
     <ProjectReference Include="../AquaMai.Config/AquaMai.Config.csproj" />
     <ProjectReference Include="../AquaMai.Core/AquaMai.Core.csproj" />
   </ItemGroup>
