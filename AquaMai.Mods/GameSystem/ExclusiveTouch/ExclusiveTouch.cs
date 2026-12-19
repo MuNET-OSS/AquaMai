@@ -76,24 +76,49 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
             settings?.A ?? aExtraRadius, settings?.B ?? bExtraRadius, settings?.C ?? cExtraRadius,
             settings?.D ?? dExtraRadius, settings?.E ?? eExtraRadius);
 
-    /// <summary>Remaps live contacts under touchLock without extending their lifetime.</summary>
-    private void RefreshCalibration(long now)
+    /// <summary>Expires contacts on every poll and before remapping a changed calibration.</summary>
+    /// <returns>Expired finger IDs for the poll log, or null when there are none to report.</returns>
+    private StringBuilder RefreshContacts(long now, bool poll)
     {
         var updated = ReadCalibration(calibration);
-        if (updated == calibration) return;
+        var remap = updated != calibration;
+        if (!poll && !remap) return null;
 
-        calibration = updated;
-        touchSensorMapper = CreateMapper(updated);
-        foreach (var point in allFingerPoints)
+        if (remap)
         {
+            calibration = updated;
+            touchSensorMapper = CreateMapper(updated);
+        }
+
+        var diagnosticsEnabled = ExclusiveTouchDiagnostics.Enabled;
+        StringBuilder timedOut = null;
+        for (int i = 0; i < allFingerPoints.Length; i++)
+        {
+            var point = allFingerPoints[i];
             if (!point.IsActive) continue;
             if (now - point.LastUpdateTick > TouchTimeoutTicks)
             {
                 point.IsActive = false;
-                continue;
+                if (diagnosticsEnabled)
+                {
+                    timedOut ??= new StringBuilder();
+                    if (timedOut.Length > 0) timedOut.Append(',');
+                    timedOut.Append(i);
+                }
             }
-            point.Mask = touchSensorMapper.ParseTouchPoint(point.X, point.Y);
+            else if (remap)
+            {
+                point.Mask = touchSensorMapper.ParseTouchPoint(point.X, point.Y);
+            }
         }
+
+        // A report can trigger recalibration before the next poll sees the expired contacts.
+        if (!poll && timedOut != null)
+        {
+            ExclusiveTouchDiagnostics.Log("{0} player={1} calibration timeout=[{2}]",
+                DiagnosticName, PlayerNo + 1, timedOut);
+        }
+        return timedOut;
     }
 
     /// <inheritdoc/>
@@ -134,7 +159,7 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
         lock (touchLock)
         {
             var now = Stopwatch.GetTimestamp();
-            RefreshCalibration(now);
+            RefreshContacts(now, poll: false);
             ApplyFinger(new TouchUpdate(x, y, fingerId, isPressed), now);
             var state = ComputeActiveMask();
             _touchLatch.Update(state);
@@ -152,7 +177,7 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
         lock (touchLock)
         {
             var now = Stopwatch.GetTimestamp();
-            RefreshCalibration(now);
+            RefreshContacts(now, poll: false);
             if (replaceState)
             {
                 for (int i = 0; i < allFingerPoints.Length; i++)
@@ -201,28 +226,11 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
         if (player != PlayerNo) return 0;
         lock (touchLock)
         {
-            var now = Stopwatch.GetTimestamp();
-            RefreshCalibration(now);
-            var diagnosticsEnabled = ExclusiveTouchDiagnostics.Enabled;
-            StringBuilder timedOut = null;
-            for (int i = 0; i < allFingerPoints.Length; i++)
-            {
-                var point = allFingerPoints[i];
-                if (point.IsActive && (now - point.LastUpdateTick) > TouchTimeoutTicks)
-                {
-                    point.IsActive = false;
-                    if (diagnosticsEnabled)
-                    {
-                        timedOut ??= new StringBuilder();
-                        if (timedOut.Length > 0) timedOut.Append(',');
-                        timedOut.Append(i);
-                    }
-                }
-            }
+            var timedOut = RefreshContacts(Stopwatch.GetTimestamp(), poll: true);
             var state = ComputeActiveMask();
             _touchLatch.Update(state);
             var result = _touchLatch.Read();
-            if (diagnosticsEnabled && (timedOut != null || !_hasDiagnosticRead || result != _lastDiagnosticRead))
+            if (ExclusiveTouchDiagnostics.Enabled && (timedOut != null || !_hasDiagnosticRead || result != _lastDiagnosticRead))
             {
                 ExclusiveTouchDiagnostics.Log(
                     "{0} player={1} poll state=0x{2:X16} result=0x{3:X16} timeout=[{4}]",
