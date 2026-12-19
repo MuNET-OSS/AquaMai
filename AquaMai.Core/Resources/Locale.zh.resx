@@ -159,7 +159,7 @@
         <value>歌曲播放倍率</value>
     </data>
     <data name="GameSettingsDetailSongSpeed" xml:space="preserve">
-        <value>设置每首歌开始时的播放倍率。</value>
+        <value>歌曲开始时自动应用指定的速度倍率。</value>
     </data>
     <data name="SongSpeedUnit" xml:space="preserve">
         <value>×</value>
