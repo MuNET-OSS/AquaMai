@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using Comio;
 using MelonLoader;
-using AquaMai.Mods.GameSystem.Lib;
+using WinUsbIo = global::PdxTouch.Sdk.Windows.WinUsbIo;
 
 namespace AquaMai.Mods.GameSystem.AdxHidInput;
 

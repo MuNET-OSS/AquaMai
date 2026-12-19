@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace AquaMai.Mods.GameSystem.ExclusiveTouch;
+namespace AquaMai.Mods.GameSystem.Lib;
 
 public static class PolygonRaycasting
 {

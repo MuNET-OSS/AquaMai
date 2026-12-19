@@ -6,7 +6,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
-using AquaMai.Mods.GameSystem.ExclusiveTouch;
+using AquaMai.Mods.GameSystem.Lib;
 
 namespace AquaMai.Mods.GameSystem;
 
