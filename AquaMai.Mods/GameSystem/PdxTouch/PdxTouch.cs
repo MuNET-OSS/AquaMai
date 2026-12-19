@@ -94,7 +94,7 @@ public class PdxTouch
     private static void RegisterPlayer(int playerNo, string identifier, TouchSettings settings, TextWriter? log)
     {
         var options = new TouchDeviceOptions(settings, connection: new UsbConnectionOptions(identifier: identifier));
-        var device = new TouchDevice(options, WinUsbTransport.Instance);
+        var device = TouchDeviceFactory.Create(options);
         var latch = new InputLatch();
         var adjusted = false;
         var quitting = false;

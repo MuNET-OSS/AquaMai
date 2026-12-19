@@ -40,7 +40,7 @@
   <Target Name="CheckPdxTouch" BeforeTargets="CoreCompile">
     <Error Condition="!Exists('../ThirdParty/PdxTouch/Runtime/PdxPanel.cs')
                       Or !Exists('../ThirdParty/PdxTouch/Sdk/TouchDevice.cs')
-                      Or !Exists('../ThirdParty/PdxTouch/Windows/WinUsbTransport.cs')"
+                      Or !Exists('../ThirdParty/PdxTouch/Windows/TouchDeviceFactory.cs')"
            Text="PdxTouch is missing. Run git submodule update --init --recursive." />
   </Target>
 
