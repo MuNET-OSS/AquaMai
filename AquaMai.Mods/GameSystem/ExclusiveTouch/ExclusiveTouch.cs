@@ -5,7 +5,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using MelonLoader;
-using global::PdxTouch;
 
 namespace AquaMai.Mods.GameSystem.ExclusiveTouch;
 
@@ -13,15 +12,12 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
     int minX, int minY, int maxX, int maxY, bool flip, int radius,
     float aExtraRadius = 0, float bExtraRadius = 0, float cExtraRadius = 0, float dExtraRadius = 0, float eExtraRadius = 0,
     int timeoutMilliseconds = 20)
-    : ExclusiveTouchTransport(playerNo, new global::PdxTouch.UsbConnectionOptions(vid, pid, identifier), packetSize)
+    : ExclusiveTouchTransport(playerNo, vid, pid, identifier, packetSize)
 {
     private TouchSensorMapper touchSensorMapper;
-    private TouchSettings calibration;
 
     private class TouchPoint
     {
-        public ushort X;
-        public ushort Y;
         public ulong Mask;
         public long LastUpdateTick;
         public bool IsActive;
@@ -58,67 +54,13 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
     /// <inheritdoc/>
     protected override void InitializeTouchState()
     {
-        calibration = ReadCalibration(null);
-        touchSensorMapper = CreateMapper(calibration);
+        touchSensorMapper = new TouchSensorMapper(minX, minY, maxX, maxY, radius, flip,
+            aExtraRadius, bExtraRadius, cExtraRadius, dExtraRadius, eExtraRadius);
 
         for (int i = 0; i < 256; i++)
         {
             allFingerPoints[i] = new TouchPoint();
         }
-    }
-
-    /// <summary>Only the radii can change here. The device retains its axes and timeout.</summary>
-    /// <returns>Null for fixed radii or the same settings instance until the radii change.</returns>
-    private protected virtual TouchSettings ReadCalibration(TouchSettings current) => current;
-
-    private TouchSensorMapper CreateMapper(TouchSettings settings) =>
-        new(minX, minY, maxX, maxY, settings?.Radius ?? radius, flip,
-            settings?.A ?? aExtraRadius, settings?.B ?? bExtraRadius, settings?.C ?? cExtraRadius,
-            settings?.D ?? dExtraRadius, settings?.E ?? eExtraRadius);
-
-    /// <summary>Expires contacts on every poll and before remapping a changed calibration.</summary>
-    /// <returns>Expired finger IDs for the poll log, or null when there are none to report.</returns>
-    private StringBuilder RefreshContacts(long now, bool poll)
-    {
-        var updated = ReadCalibration(calibration);
-        var remap = updated != calibration;
-        if (!poll && !remap) return null;
-
-        if (remap)
-        {
-            calibration = updated;
-            touchSensorMapper = CreateMapper(updated);
-        }
-
-        var diagnosticsEnabled = ExclusiveTouchDiagnostics.Enabled;
-        StringBuilder timedOut = null;
-        for (int i = 0; i < allFingerPoints.Length; i++)
-        {
-            var point = allFingerPoints[i];
-            if (!point.IsActive) continue;
-            if (now - point.LastUpdateTick > TouchTimeoutTicks)
-            {
-                point.IsActive = false;
-                if (diagnosticsEnabled)
-                {
-                    timedOut ??= new StringBuilder();
-                    if (timedOut.Length > 0) timedOut.Append(',');
-                    timedOut.Append(i);
-                }
-            }
-            else if (remap)
-            {
-                point.Mask = touchSensorMapper.ParseTouchPoint(point.X, point.Y);
-            }
-        }
-
-        // A report can trigger recalibration before the next poll sees the expired contacts.
-        if (!poll && timedOut != null)
-        {
-            ExclusiveTouchDiagnostics.Log("{0} player={1} calibration timeout=[{2}]",
-                DiagnosticName, PlayerNo + 1, timedOut);
-        }
-        return timedOut;
     }
 
     /// <inheritdoc/>
@@ -140,8 +82,6 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
         var point = allFingerPoints[update.FingerId];
         if (update.IsPressed)
         {
-            point.X = update.X;
-            point.Y = update.Y;
             point.Mask = touchSensorMapper.ParseTouchPoint(update.X, update.Y);
             point.IsActive = true;
             point.LastUpdateTick = timestamp;
@@ -158,9 +98,7 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
         if (fingerId < 0 || fingerId >= 256) return;
         lock (touchLock)
         {
-            var now = Stopwatch.GetTimestamp();
-            RefreshContacts(now, poll: false);
-            ApplyFinger(new TouchUpdate(x, y, fingerId, isPressed), now);
+            ApplyFinger(new TouchUpdate(x, y, fingerId, isPressed), Stopwatch.GetTimestamp());
             var state = ComputeActiveMask();
             _touchLatch.Update(state);
             if (ExclusiveTouchDiagnostics.Enabled)
@@ -177,7 +115,6 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
         lock (touchLock)
         {
             var now = Stopwatch.GetTimestamp();
-            RefreshContacts(now, poll: false);
             if (replaceState)
             {
                 for (int i = 0; i < allFingerPoints.Length; i++)
@@ -226,11 +163,27 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
         if (player != PlayerNo) return 0;
         lock (touchLock)
         {
-            var timedOut = RefreshContacts(Stopwatch.GetTimestamp(), poll: true);
+            var now = Stopwatch.GetTimestamp();
+            var diagnosticsEnabled = ExclusiveTouchDiagnostics.Enabled;
+            StringBuilder timedOut = null;
+            for (int i = 0; i < allFingerPoints.Length; i++)
+            {
+                var point = allFingerPoints[i];
+                if (point.IsActive && (now - point.LastUpdateTick) > TouchTimeoutTicks)
+                {
+                    point.IsActive = false;
+                    if (diagnosticsEnabled)
+                    {
+                        timedOut ??= new StringBuilder();
+                        if (timedOut.Length > 0) timedOut.Append(',');
+                        timedOut.Append(i);
+                    }
+                }
+            }
             var state = ComputeActiveMask();
             _touchLatch.Update(state);
             var result = _touchLatch.Read();
-            if (ExclusiveTouchDiagnostics.Enabled && (timedOut != null || !_hasDiagnosticRead || result != _lastDiagnosticRead))
+            if (diagnosticsEnabled && (timedOut != null || !_hasDiagnosticRead || result != _lastDiagnosticRead))
             {
                 ExclusiveTouchDiagnostics.Log(
                     "{0} player={1} poll state=0x{2:X16} result=0x{3:X16} timeout=[{4}]",

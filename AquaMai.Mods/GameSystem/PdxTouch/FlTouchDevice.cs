@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using AquaMai.Mods.GameSystem.ExclusiveTouch;
 using AquaMai.Mods.GameSystem.Lib;
-using global::PdxTouch;
+using PdxTouchConfig = AquaMai.Mods.GameSystem.PdxTouch.PdxTouch;
 
 namespace AquaMai.Mods.GameSystem.PdxTouch;
 
@@ -17,13 +17,14 @@ internal sealed class FlTouchDevice(int playerNo, string locationPath) : Exclusi
     maxX: 0,
     maxY: 32767,
     flip: true,
-    radius: TouchCalibration.DefaultRadius,
+    PdxTouchConfig.radius,
+    PdxTouchConfig.aAreaExtraRadius,
+    PdxTouchConfig.bAreaExtraRadius,
+    PdxTouchConfig.cAreaExtraRadius,
+    PdxTouchConfig.dAreaExtraRadius,
+    PdxTouchConfig.eAreaExtraRadius,
     timeoutMilliseconds: 100)
 {
-    private readonly TouchCalibration hostCalibration = new(playerNo);
-
-    private protected override TouchSettings ReadCalibration(TouchSettings current) => hostCalibration.Read(current);
-
     internal enum ReportLayout
     {
         Eraser,

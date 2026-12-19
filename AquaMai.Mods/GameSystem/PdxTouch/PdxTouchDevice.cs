@@ -2,6 +2,7 @@ using System;
 using AquaMai.Mods.GameSystem.ExclusiveTouch;
 using AquaMai.Mods.GameSystem.Lib;
 using global::PdxTouch;
+using PdxTouchConfig = AquaMai.Mods.GameSystem.PdxTouch.PdxTouch;
 
 #nullable enable
 namespace AquaMai.Mods.GameSystem.PdxTouch
@@ -9,87 +10,40 @@ namespace AquaMai.Mods.GameSystem.PdxTouch
     /// <summary>Publishes decoded masks through the existing per-player input latch.</summary>
     internal sealed class PdxTouchDevice : ExclusiveTouchTransport
     {
-        /// <summary>Serializes input, configuration and the consuming read.</summary>
+        /// <summary>Serializes input and the consuming read.</summary>
         private readonly object _gate = new();
         /// <summary>Retains brief touches until the player's next poll.</summary>
         private readonly InputLatch _latch = new();
         /// <summary>Processes one player's PDX reports.</summary>
         private readonly PdxPanel _panel;
 
-        /// <summary>Only devices created by the host factory follow AquaMai configuration changes.</summary>
-        private readonly TouchCalibration? _hostCalibration;
-
         /// <summary>Sequence number used only for opt-in report logging.</summary>
         private long _reportSequence;
-
-        /// <summary>Gets the immutable USB policy for the next connection attempt.</summary>
-        public UsbConnectionOptions ConnectionSettings => NextConnection;
-
-        /// <summary>Gets the active immutable touch configuration.</summary>
-        public TouchSettings CurrentTouchSettings
-        {
-            get
-            {
-                lock (_gate)
-                {
-                    return _panel.Settings;
-                }
-            }
-        }
 
         /// <summary>Preserves the existing device factory signature and configured defaults.</summary>
         /// <param name="playerNo">Zero-based player index.</param>
         /// <param name="locationPath">Device selector.</param>
         public PdxTouchDevice(int playerNo, string? locationPath)
-            : this(playerNo, locationPath, new TouchCalibration(playerNo))
+            : base(playerNo, 0x3356, 0x3003, locationPath, PdxDecoder.ReportSize)
         {
-        }
-
-        private PdxTouchDevice(int playerNo, string? locationPath, TouchCalibration calibration)
-            : this(playerNo, new UsbConnectionOptions(identifier: locationPath), calibration.Read())
-        {
-            _hostCalibration = calibration;
-        }
-
-        /// <summary>Creates a player-specific transport and latch.</summary>
-        /// <param name="playerNo">Zero-based player index.</param>
-        /// <param name="connection">USB settings for the first attempt.</param>
-        /// <param name="settings">Initial touch settings.</param>
-        /// <param name="clock">Optional Stopwatch-compatible replay clock.</param>
-        /// <exception cref="ArgumentNullException">Required settings are missing.</exception>
-        public PdxTouchDevice(int playerNo, UsbConnectionOptions connection, TouchSettings settings, Func<long>? clock = null)
-            : base(playerNo, connection ?? throw new ArgumentNullException(nameof(connection)), PdxDecoder.ReportSize)
-        {
-            _panel = new PdxPanel(settings, (mask, ticks) => _latch.Update(mask), clock);
-        }
-
-        /// <summary>Stages USB parameters for the next connection attempt.</summary>
-        /// <param name="options">Complete replacement policy.</param>
-        /// <exception cref="ArgumentNullException">Missing options.</exception>
-        public void ConfigureConnection(UsbConnectionOptions options)
-        {
-            NextConnection = options ?? throw new ArgumentNullException(nameof(options));
-        }
-
-        /// <summary>Immediately remaps held contacts and applies the new lifetime.</summary>
-        /// <param name="settings">Replacement touch policy.</param>
-        /// <exception cref="ArgumentNullException">Missing settings.</exception>
-        public void ConfigureTouch(TouchSettings settings)
-        {
-            lock (_gate)
+            TouchSettings settings;
+            try
             {
-                _panel.Configure(settings);
+                settings = new TouchSettings(
+                    PdxTouchConfig.radius,
+                    PdxTouchConfig.aAreaExtraRadius,
+                    PdxTouchConfig.bAreaExtraRadius,
+                    PdxTouchConfig.cAreaExtraRadius,
+                    PdxTouchConfig.dAreaExtraRadius,
+                    PdxTouchConfig.eAreaExtraRadius);
             }
-        }
-
-        /// <summary>Applies changed radii under the input lock, including while a finger is stationary.</summary>
-        private void RefreshCalibration()
-        {
-            var settings = _hostCalibration?.Read(_panel.Settings);
-            if (settings != null && settings != _panel.Settings)
+            catch (ArgumentOutOfRangeException ex)
             {
-                ConfigureTouch(settings);
+                ExclusiveTouchDiagnostics.Log("PDX player={0} invalid calibration: {1}, using defaults",
+                    playerNo + 1, ex.ParamName);
+                settings = new TouchSettings(20, b: 25, e: 30);
             }
+            _panel = new PdxPanel(settings, (mask, _) => _latch.Update(mask));
         }
 
         /// <inheritdoc/>
@@ -119,7 +73,6 @@ namespace AquaMai.Mods.GameSystem.PdxTouch
         {
             lock (_gate)
             {
-                RefreshCalibration();
                 var accepted = _panel.Feed(data, bytesRead);
                 if (ExclusiveTouchDiagnostics.Enabled)
                 {
@@ -140,7 +93,6 @@ namespace AquaMai.Mods.GameSystem.PdxTouch
             }
             lock (_gate)
             {
-                RefreshCalibration();
                 _panel.Poll();
                 return _latch.Read();
             }
