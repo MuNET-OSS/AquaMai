@@ -32,11 +32,15 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="../ThirdParty/PdxTouch/Runtime/*.cs" Link="PdxTouch/%(Filename)%(Extension)" />
+    <Compile Include="../ThirdParty/PdxTouch/Runtime/*.cs" Link="PdxTouch/Runtime/%(Filename)%(Extension)" />
+    <Compile Include="../ThirdParty/PdxTouch/Sdk/*.cs" Link="PdxTouch/Sdk/%(Filename)%(Extension)" />
+    <Compile Include="../ThirdParty/PdxTouch/Windows/*.cs" Link="PdxTouch/Windows/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <Target Name="CheckPdxTouch" BeforeTargets="CoreCompile">
-    <Error Condition="!Exists('../ThirdParty/PdxTouch/Runtime/PdxPanel.cs')"
+    <Error Condition="!Exists('../ThirdParty/PdxTouch/Runtime/PdxPanel.cs')
+                      Or !Exists('../ThirdParty/PdxTouch/Sdk/TouchDevice.cs')
+                      Or !Exists('../ThirdParty/PdxTouch/Windows/WinUsbTransport.cs')"
            Text="PdxTouch is missing. Run git submodule update --init --recursive." />
   </Target>
 
