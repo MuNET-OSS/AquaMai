@@ -11,15 +11,8 @@ internal sealed class FlTouchDevice : ExclusiveTouchBase
 {
     /// <summary>Creates the fallback transport with the host's configured radii.</summary>
     public FlTouchDevice(int playerNo, string? locationPath)
-        : base(playerNo, new UsbConnectionOptions(FlTouchProtocol.VendorId, FlTouchProtocol.ProductId,
-            locationPath, FlTouchProtocol.InterfaceNumber),
-            new TouchCalibration(playerNo, FlTouchProtocol.TimeoutMilliseconds).Read)
-    {
-    }
-
-    /// <summary>Creates a panel with explicit settings and an optional replay clock.</summary>
-    public FlTouchDevice(int playerNo, UsbConnectionOptions connection, TouchSettings settings, Func<long>? clock = null)
-        : base(playerNo, connection, settings, clock)
+        : base(playerNo, FlTouchProtocol.VendorId, FlTouchProtocol.ProductId, locationPath,
+            PdxDecoder.ReportSize, PdxTouch.CreateSettings(playerNo, FlTouchProtocol.TimeoutMilliseconds))
     {
     }
 

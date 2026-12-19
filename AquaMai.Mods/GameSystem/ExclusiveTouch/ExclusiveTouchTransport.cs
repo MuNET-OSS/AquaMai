@@ -4,22 +4,18 @@ using System.Threading;
 using AquaMai.Mods.GameSystem.Lib;
 using MelonLoader;
 using UnityEngine;
-using global::PdxTouch;
 
 #nullable enable
 namespace AquaMai.Mods.GameSystem.ExclusiveTouch;
 
 /// <summary>Owns the per-player WinUSB lifetime independently of contact processing.</summary>
 /// <param name="playerNo">Zero-based player number.</param>
-/// <param name="options">Initial USB discovery and read settings.</param>
+/// <param name="vid">USB vendor ID.</param>
+/// <param name="pid">USB product ID.</param>
+/// <param name="identifier">Device serial or location path filter.</param>
 /// <param name="packetSize">Read buffer capacity in bytes.</param>
-public abstract class ExclusiveTouchTransport(int playerNo, UsbConnectionOptions options, int packetSize)
+public abstract class ExclusiveTouchTransport(int playerNo, ushort vid, ushort pid, string? identifier, int packetSize)
 {
-    /// <summary>Settings captured on the next connection attempt.</summary>
-    protected volatile UsbConnectionOptions NextConnection = options;
-    /// <summary>Read timeout belonging to the current connection.</summary>
-    private int readTimeoutMs;
-
     /// <summary>Interface and default USB input endpoint.</summary>
     protected readonly record struct TouchEndpoint(byte InterfaceNumber, byte EndpointId);
 
@@ -120,16 +116,14 @@ public abstract class ExclusiveTouchTransport(int playerNo, UsbConnectionOptions
     /// <returns>Selected interface and default input endpoint.</returns>
     protected abstract TouchEndpoint ResolveEndpoint(WinUsbIo.DevicePath devicePath);
 
-    /// <summary>Opens the first matching device using one settings snapshot.</summary>
+    /// <summary>Opens the first matching device.</summary>
     /// <returns>True on success.</returns>
     private bool TryConnectDevice()
     {
-        var current = NextConnection;
-        var identifier = current.Identifier;
         List<WinUsbIo.DevicePath> paths;
         try
         {
-            paths = WinUsbIo.EnumerateWinUsbInterfaces(current.VendorId, current.ProductId);
+            paths = WinUsbIo.EnumerateWinUsbInterfaces(vid, pid);
         }
         catch (Exception e)
         {
@@ -147,10 +141,6 @@ public abstract class ExclusiveTouchTransport(int playerNo, UsbConnectionOptions
         for (var index = 0; index < paths.Count; index++)
         {
             var path = paths[index];
-            if (current.InterfaceNumber.HasValue && path.InterfaceNumber != current.InterfaceNumber.Value)
-            {
-                continue;
-            }
             WinUsbIo.Device? newDevice = null;
             try
             {
@@ -163,8 +153,8 @@ public abstract class ExclusiveTouchTransport(int playerNo, UsbConnectionOptions
                         DiagnosticName, playerNo + 1, index, path.Path, path.InterfaceNumber, metadataMatch);
                 }
 
-                newDevice = WinUsbIo.Device.Open(path.Path, current.EndpointId ?? selectedEndpoint.EndpointId);
-                newDevice.SetAutoSuspend(current.AutoSuspend);
+                newDevice = WinUsbIo.Device.Open(path.Path, selectedEndpoint.EndpointId);
+                newDevice.SetAutoSuspend(false);
 
                 if (!metadataMatch && !MatchesSerial(newDevice, identifier))
                 {
@@ -182,13 +172,12 @@ public abstract class ExclusiveTouchTransport(int playerNo, UsbConnectionOptions
                         return false;
                     }
 
-                    readTimeoutMs = current.ReadTimeoutMs;
                     connection = newDevice;
                 }
                 ExclusiveTouchDiagnostics.Log(
                     "{0} player={1} connected identifier={2} device-path={3} driver=WinUSB interface={4} endpoint=0x{5:X2}",
                     DiagnosticName, playerNo + 1, identifier, path.Path,
-                    selectedEndpoint.InterfaceNumber, current.EndpointId ?? selectedEndpoint.EndpointId);
+                    selectedEndpoint.InterfaceNumber, selectedEndpoint.EndpointId);
                 return true;
             }
             catch (Exception e)
@@ -207,7 +196,7 @@ public abstract class ExclusiveTouchTransport(int playerNo, UsbConnectionOptions
     /// <param name="device">Open interface.</param>
     /// <param name="identifier">Requested serial.</param>
     /// <returns>True on a case-insensitive match.</returns>
-    private static bool MatchesSerial(WinUsbIo.Device device, string identifier)
+    private static bool MatchesSerial(WinUsbIo.Device device, string? identifier)
     {
         var serial = device.SerialNumber?.Trim();
         return !string.IsNullOrWhiteSpace(serial) &&
@@ -285,7 +274,7 @@ public abstract class ExclusiveTouchTransport(int playerNo, UsbConnectionOptions
                 {
                     while (!stopping)
                     {
-                        int bytesRead = currentConnection.Read(buffer, 0, buffer.Length, readTimeoutMs);
+                        int bytesRead = currentConnection.Read(buffer, 0, buffer.Length, 100);
                         if (bytesRead == 0)
                         {
                             continue;

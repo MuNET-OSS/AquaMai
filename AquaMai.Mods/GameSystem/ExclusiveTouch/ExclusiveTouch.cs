@@ -12,7 +12,6 @@ namespace AquaMai.Mods.GameSystem.ExclusiveTouch;
 public abstract class ExclusiveTouchBase : ExclusiveTouchTransport
 {
     private readonly InputLatch _latch = new();
-    private readonly Func<TouchSettings?, TouchSettings>? _readCalibration;
     private long _reportSequence;
     private ulong? _lastRead;
     private StringBuilder? _expired;
@@ -22,79 +21,25 @@ public abstract class ExclusiveTouchBase : ExclusiveTouchTransport
     /// <summary>Processes the currently bound device's reports.</summary>
     private protected PdxPanel Panel { get; }
 
-    /// <summary>Gets the USB policy staged for the next connection.</summary>
-    public UsbConnectionOptions ConnectionSettings => NextConnection;
-
-    /// <summary>Gets the active calibration.</summary>
-    public TouchSettings CurrentTouchSettings
-    {
-        get
-        {
-            lock (Gate)
-            {
-                return Panel.Settings;
-            }
-        }
-    }
-
     /// <summary>Preserves the constructor used by custom full-packet decoders.</summary>
     protected ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, string identifier, int packetSize,
         int minX, int minY, int maxX, int maxY, bool flip, int radius,
         float aExtraRadius = 0, float bExtraRadius = 0, float cExtraRadius = 0, float dExtraRadius = 0,
         float eExtraRadius = 0, int timeoutMilliseconds = 20)
-        : this(playerNo, new UsbConnectionOptions(vid, pid, identifier),
+        : this(playerNo, vid, pid, identifier, packetSize,
             new TouchSettings(radius, aExtraRadius, bExtraRadius, cExtraRadius, dExtraRadius, eExtraRadius,
                 timeoutMilliseconds, checked((ushort)minX), checked((ushort)minY),
-                checked((ushort)maxX), checked((ushort)maxY), flip), packetSize: packetSize)
+                checked((ushort)maxX), checked((ushort)maxY), flip))
     {
     }
 
-    /// <summary>Creates a panel that follows the host's radius settings.</summary>
-    private protected ExclusiveTouchBase(int playerNo, UsbConnectionOptions connection,
-        Func<TouchSettings?, TouchSettings> readCalibration)
-        : this(playerNo, connection, readCalibration(null))
+    /// <summary>Creates a panel with the calibration selected when the device is created.</summary>
+    private protected ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, string? identifier,
+        int packetSize, TouchSettings settings)
+        : base(playerNo, vid, pid, identifier, packetSize)
     {
-        _readCalibration = readCalibration;
-    }
-
-    /// <summary>Creates a panel with an explicit policy and optional replay clock.</summary>
-    private protected ExclusiveTouchBase(int playerNo, UsbConnectionOptions connection, TouchSettings settings,
-        Func<long>? clock = null, int packetSize = PdxDecoder.ReportSize)
-        : base(playerNo, connection ?? throw new ArgumentNullException(nameof(connection)), packetSize)
-    {
-        Panel = new PdxPanel(settings, (mask, _) => _latch.Update(mask), clock);
+        Panel = new PdxPanel(settings, (mask, _) => _latch.Update(mask));
         Panel.FingerExpired += RecordExpiry;
-    }
-
-    /// <summary>Stages USB parameters for the next connection attempt.</summary>
-    public void ConfigureConnection(UsbConnectionOptions options)
-    {
-        NextConnection = options ?? throw new ArgumentNullException(nameof(options));
-    }
-
-    /// <summary>Remaps held contacts while preserving their last physical timestamps.</summary>
-    public void ConfigureTouch(TouchSettings settings)
-    {
-        lock (Gate)
-        {
-            Panel.Configure(settings);
-        }
-    }
-
-    private void RefreshCalibration(bool polling = false)
-    {
-        var settings = _readCalibration?.Invoke(Panel.Settings);
-        if (settings != null && settings != Panel.Settings)
-        {
-            ConfigureTouch(settings);
-        }
-        // Keep poll-triggered expiry in the poll log. Reports must log it before the next poll.
-        if (!polling && _expired != null)
-        {
-            ExclusiveTouchDiagnostics.Log("{0} player={1} calibration timeout=[{2}]",
-                DiagnosticName, PlayerNo + 1, _expired);
-            _expired = null;
-        }
     }
 
     private void RecordExpiry(byte id)
@@ -138,7 +83,6 @@ public abstract class ExclusiveTouchBase : ExclusiveTouchTransport
     {
         lock (Gate)
         {
-            RefreshCalibration();
             var accepted = Panel.Feed(data, bytesRead);
             if (ExclusiveTouchDiagnostics.Enabled)
             {
@@ -180,7 +124,6 @@ public abstract class ExclusiveTouchBase : ExclusiveTouchTransport
         if (player != PlayerNo) return 0;
         lock (Gate)
         {
-            RefreshCalibration(polling: true);
             Panel.Poll();
             var result = _latch.Read();
             if (ExclusiveTouchDiagnostics.Enabled && (_expired != null || _lastRead != result))
@@ -219,7 +162,6 @@ public abstract class ExclusiveTouchBase : ExclusiveTouchTransport
         if ((uint)fingerId > byte.MaxValue) return;
         lock (Gate)
         {
-            RefreshCalibration();
             ((IPdxSink)Panel).OnDelta(new PdxContact((byte)fingerId, x, y, isPressed));
         }
     }
@@ -232,7 +174,6 @@ public abstract class ExclusiveTouchBase : ExclusiveTouchTransport
     {
         lock (Gate)
         {
-            RefreshCalibration();
             _contacts ??= new List<PdxContact>(byte.MaxValue);
             _contacts.Clear();
             foreach (var point in updates)

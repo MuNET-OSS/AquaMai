@@ -1,4 +1,3 @@
-using System;
 using AquaMai.Mods.GameSystem.ExclusiveTouch;
 using AquaMai.Mods.GameSystem.Lib;
 using global::PdxTouch;
@@ -11,13 +10,8 @@ internal sealed class PdxTouchDevice : ExclusiveTouchBase
 {
     /// <summary>Creates the preferred transport with the host's configured radii.</summary>
     public PdxTouchDevice(int playerNo, string? locationPath)
-        : base(playerNo, new UsbConnectionOptions(identifier: locationPath), new TouchCalibration(playerNo).Read)
-    {
-    }
-
-    /// <summary>Creates a panel with explicit settings and an optional replay clock.</summary>
-    public PdxTouchDevice(int playerNo, UsbConnectionOptions connection, TouchSettings settings, Func<long>? clock = null)
-        : base(playerNo, connection, settings, clock)
+        : base(playerNo, 0x3356, 0x3003, locationPath, PdxDecoder.ReportSize,
+            PdxTouch.CreateSettings(playerNo))
     {
     }
 
