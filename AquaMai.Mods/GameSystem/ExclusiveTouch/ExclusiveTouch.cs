@@ -5,10 +5,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using MelonLoader;
-using UnityEngine;
-using AquaMai.Core.Helpers;
-using AquaMai.Mods.GameSystem.Lib;
-using System.Threading;
 
 namespace AquaMai.Mods.GameSystem.ExclusiveTouch;
 
@@ -16,26 +12,9 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
     int minX, int minY, int maxX, int maxY, bool flip, int radius,
     float aExtraRadius = 0, float bExtraRadius = 0, float cExtraRadius = 0, float dExtraRadius = 0, float eExtraRadius = 0,
     int timeoutMilliseconds = 20)
+    : ExclusiveTouchTransport(playerNo, new global::PdxTouch.UsbConnectionOptions(vid, pid, identifier), packetSize)
 {
-    protected readonly record struct TouchEndpoint(byte InterfaceNumber, byte EndpointId);
-
-    private WinUsbIo.Device connection;
-    private readonly object deviceLock = new();
-    private volatile bool stopping;
     private TouchSensorMapper touchSensorMapper;
-
-    public bool IsConnected
-    {
-        get
-        {
-            lock (deviceLock)
-            {
-                return connection != null;
-            }
-        }
-    }
-
-    protected int PlayerNo => playerNo;
 
     private class TouchPoint
     {
@@ -72,233 +51,22 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
     private ulong _lastDiagnosticRead;
     private bool _hasDiagnosticRead;
 
-    protected virtual string DiagnosticName => "ExclusiveTouch";
-
-    protected virtual void OnDeviceConnected() { }
-
-    protected virtual void OnDeviceDisconnected() { }
-
-    public bool Start(bool logConnectionFailure = true)
+    /// <inheritdoc/>
+    protected override void InitializeTouchState()
     {
-        stopping = false;
-        if (!TryConnectDevice())
-        {
-            if (logConnectionFailure)
-            {
-                MelonLogger.Msg($"[ExclusiveTouch] Cannot connect {playerNo + 1}P");
-            }
-            return false;
-        }
+        touchSensorMapper = new TouchSensorMapper(minX, minY, maxX, maxY, radius, flip,
+            aExtraRadius, bExtraRadius, cExtraRadius, dExtraRadius, eExtraRadius);
 
-        try
+        for (int i = 0; i < 256; i++)
         {
-            touchSensorMapper = new TouchSensorMapper(minX, minY, maxX, maxY, radius, flip,
-                aExtraRadius, bExtraRadius, cExtraRadius, dExtraRadius, eExtraRadius);
-
-            for (int i = 0; i < 256; i++)
-            {
-                allFingerPoints[i] = new TouchPoint();
-            }
-
-            Thread readThread = new(ReadThread);
-            readThread.IsBackground = true;
-            readThread.Start();
-            Application.quitting += () =>
-            {
-                stopping = true;
-                CloseCurrentDevice();
-            };
-            return true;
-        }
-        catch (Exception e)
-        {
-            MelonLogger.Error($"[ExclusiveTouch] Cannot initialize {playerNo + 1}P: {e}");
-            CloseCurrentDevice();
-            return false;
+            allFingerPoints[i] = new TouchPoint();
         }
     }
 
-    protected virtual void InitializeDevice(WinUsbIo.Device device) { }
-
-    /// <summary>按 WinUSB 接口解析实际使用的接口和读端点。</summary>
-    protected abstract TouchEndpoint ResolveEndpoint(WinUsbIo.DevicePath devicePath);
-
-    private bool TryConnectDevice()
+    /// <inheritdoc/>
+    protected override void ReceiveReport(byte[] data, int bytesRead)
     {
-        List<WinUsbIo.DevicePath> paths;
-        try
-        {
-            paths = WinUsbIo.EnumerateWinUsbInterfaces(vid, pid);
-        }
-        catch (Exception e)
-        {
-            MelonLogger.Error($"[ExclusiveTouch] Cannot enumerate {playerNo + 1}P: {e.Message}");
-            return false;
-        }
-
-        if (ExclusiveTouchDiagnostics.Enabled)
-        {
-            ExclusiveTouchDiagnostics.Log(
-                "{0} player={1} device-scan identifier={2} interface-count={3}",
-                DiagnosticName, playerNo + 1, identifier, paths.Count);
-        }
-
-        for (var index = 0; index < paths.Count; index++)
-        {
-            var path = paths[index];
-            WinUsbIo.Device newDevice = null;
-            try
-            {
-                var metadataMatch = path.MatchesIdentifier(identifier);
-                var selectedEndpoint = ResolveEndpoint(path);
-                if (ExclusiveTouchDiagnostics.Enabled)
-                {
-                    ExclusiveTouchDiagnostics.Log(
-                        "{0} player={1} device-candidate index={2} path={3} interface={4} metadata-match={5}",
-                        DiagnosticName, playerNo + 1, index, path.Path, path.InterfaceNumber, metadataMatch);
-                }
-
-                newDevice = WinUsbIo.Device.Open(path.Path, selectedEndpoint.EndpointId);
-                newDevice.SetAutoSuspend(false);
-
-                if (!metadataMatch && !MatchesSerial(newDevice))
-                {
-                    newDevice.Dispose();
-                    continue;
-                }
-
-                InitializeDevice(newDevice);
-                OnDeviceConnected();
-                lock (deviceLock)
-                {
-                    if (stopping)
-                    {
-                        CloseDevice(newDevice);
-                        return false;
-                    }
-
-                    connection = newDevice;
-                }
-                ExclusiveTouchDiagnostics.Log(
-                    "{0} player={1} connected identifier={2} device-path={3} driver=WinUSB interface={4} endpoint=0x{5:X2}",
-                    DiagnosticName, playerNo + 1, identifier, path.Path,
-                    selectedEndpoint.InterfaceNumber, selectedEndpoint.EndpointId);
-                return true;
-            }
-            catch (Exception e)
-            {
-                newDevice?.Dispose();
-                ExclusiveTouchDiagnostics.Log(
-                    "{0} player={1} candidate path={2} failed={3}",
-                    DiagnosticName, playerNo + 1, path.Path, e.Message);
-            }
-        }
-
-        return false;
-    }
-
-    private bool MatchesSerial(WinUsbIo.Device device)
-    {
-        var serial = device.SerialNumber?.Trim();
-        return !string.IsNullOrWhiteSpace(serial) &&
-               string.Equals(identifier?.Trim(), serial, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private void CloseCurrentDevice()
-    {
-        WinUsbIo.Device oldConnection;
-        lock (deviceLock)
-        {
-            oldConnection = connection;
-            connection = null;
-        }
-
-        if (oldConnection != null)
-        {
-            CloseDevice(oldConnection);
-            OnDeviceDisconnected();
-        }
-    }
-
-    private bool IsCurrentDevice(WinUsbIo.Device target)
-    {
-        lock (deviceLock)
-        {
-            return ReferenceEquals(target, connection);
-        }
-    }
-
-    private void CloseDevice(WinUsbIo.Device target)
-    {
-        try
-        {
-            target.Dispose();
-        }
-        catch (Exception e)
-        {
-            MelonLogger.Warning($"[ExclusiveTouch] Cannot close {playerNo + 1}P device: {e.Message}");
-        }
-    }
-
-    private void ReadThread()
-    {
-        byte[] buffer = new byte[packetSize];
-
-        try
-        {
-            while (!stopping)
-            {
-                WinUsbIo.Device currentConnection;
-                lock (deviceLock)
-                {
-                    currentConnection = connection;
-                }
-
-                if (currentConnection == null)
-                {
-                    Thread.Sleep(1000);
-                    TryConnectDevice();
-                    continue;
-                }
-
-                try
-                {
-                    while (!stopping)
-                    {
-                        int bytesRead = currentConnection.Read(buffer, 0, buffer.Length, 100);
-                        if (bytesRead == 0) continue; // 超时就继续等
-                        if (bytesRead < 0)
-                        {
-                            if (stopping) break;
-                            MelonLogger.Msg($"[ExclusiveTouch] {playerNo + 1}P: 读取错误，尝试重连");
-                            ExclusiveTouchDiagnostics.Log(
-                                "{0} player={1} reconnect reason=read-error",
-                                DiagnosticName, playerNo + 1);
-                            CloseCurrentDevice();
-                            break;
-                        }
-
-                        if (IsCurrentDevice(currentConnection))
-                        {
-                            OnTouchData(buffer);
-                        }
-                    }
-                }
-                catch (Exception e)
-                {
-                    if (stopping) break;
-                    MelonLogger.Msg($"[ExclusiveTouch] {playerNo + 1}P: 读取异常: {e.Message}，尝试重连");
-                    ExclusiveTouchDiagnostics.Log(
-                        "{0} player={1} reconnect reason=read-exception error={2}",
-                        DiagnosticName, playerNo + 1, e.Message);
-                    CloseCurrentDevice();
-                }
-            }
-        }
-        finally
-        {
-            CloseCurrentDevice();
-        }
+        OnTouchData(data);
     }
 
     protected abstract void OnTouchData(byte[] data);
@@ -333,7 +101,7 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
             {
                 ExclusiveTouchDiagnostics.Log(
                     "{0} player={1} finger={2} pressed={3} mask=0x{4:X16}",
-                    DiagnosticName, playerNo + 1, fingerId, isPressed, state);
+                    DiagnosticName, PlayerNo + 1, fingerId, isPressed, state);
             }
         }
     }
@@ -361,7 +129,7 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
             {
                 ExclusiveTouchDiagnostics.Log(
                     "{0} player={1} {2} updates={3} state=0x{4:X16}",
-                    DiagnosticName, playerNo + 1, eventName, updates.Count, state);
+                    DiagnosticName, PlayerNo + 1, eventName, updates.Count, state);
             }
         }
     }
@@ -386,9 +154,9 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
         }
         return mask;
     }
-    internal ulong GetTouchState(int player)
+    internal override ulong GetTouchState(int player)
     {
-        if (player != playerNo) return 0;
+        if (player != PlayerNo) return 0;
         lock (touchLock)
         {
             var now = Stopwatch.GetTimestamp();
@@ -415,7 +183,7 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
             {
                 ExclusiveTouchDiagnostics.Log(
                     "{0} player={1} poll state=0x{2:X16} result=0x{3:X16} timeout=[{4}]",
-                    DiagnosticName, playerNo + 1, state, result, timedOut);
+                    DiagnosticName, PlayerNo + 1, state, result, timedOut);
                 _lastDiagnosticRead = result;
                 _hasDiagnosticRead = true;
             }

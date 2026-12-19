@@ -13,9 +13,9 @@ public static class ExclusiveTouchHost
     private static volatile bool quitting;
 
     private sealed class DeviceSlot(string tag, int playerNo, string locationPath,
-        Func<int, string, ExclusiveTouchBase>[] factories)
+        Func<int, string, ExclusiveTouchTransport>[] factories)
     {
-        private ExclusiveTouchBase device;
+        private ExclusiveTouchTransport device;
 
         public ulong GetTouchState(int requestedPlayerNo)
         {
@@ -54,7 +54,7 @@ public static class ExclusiveTouchHost
             }
         }
 
-        private void Connect(ExclusiveTouchBase connectedDevice)
+        private void Connect(ExclusiveTouchTransport connectedDevice)
         {
             Volatile.Write(ref device, connectedDevice);
             OnDeviceConnected(tag, playerNo);
@@ -63,6 +63,17 @@ public static class ExclusiveTouchHost
 
     public static void StartDevices(string tag, string path1p, string path2p,
         params Func<int, string, ExclusiveTouchBase>[] factories)
+    {
+        StartTransports(tag, path1p, path2p, factories);
+    }
+
+    /// <summary>Registers player slots that may use different contact processors.</summary>
+    /// <param name="tag">Diagnostic label.</param>
+    /// <param name="path1p">First player's device identifier.</param>
+    /// <param name="path2p">Second player's device identifier.</param>
+    /// <param name="factories">Candidate transports in preference order.</param>
+    internal static void StartTransports(string tag, string path1p, string path2p,
+        params Func<int, string, ExclusiveTouchTransport>[] factories)
     {
         quitting = false;
         Application.quitting += () => quitting = true;
@@ -85,7 +96,7 @@ public static class ExclusiveTouchHost
     }
 
     private static void StartDeviceSlot(string tag, int playerNo, string locationPath,
-        Func<int, string, ExclusiveTouchBase>[] factories)
+        Func<int, string, ExclusiveTouchTransport>[] factories)
     {
         var slot = new DeviceSlot(tag, playerNo, locationPath, factories);
         TouchStatusProvider.RegisterTouchStatusProvider(playerNo, slot.GetTouchState);
@@ -101,8 +112,8 @@ public static class ExclusiveTouchHost
         MelonLogger.Msg($"[{tag}] {playerNo + 1}P connected");
     }
 
-    private static ExclusiveTouchBase StartDevice(int playerNo, string locationPath,
-        Func<int, string, ExclusiveTouchBase>[] factories, bool logConnectionFailure)
+    private static ExclusiveTouchTransport StartDevice(int playerNo, string locationPath,
+        Func<int, string, ExclusiveTouchTransport>[] factories, bool logConnectionFailure)
     {
         foreach (var factory in factories)
         {
