@@ -93,46 +93,67 @@ public class PdxTouch
 
     private static void RegisterPlayer(int playerNo, string identifier, TouchSettings settings, TextWriter? log)
     {
-        var options = new TouchDeviceOptions(settings, connection: new UsbConnectionOptions(identifier: identifier));
-        var device = TouchDeviceFactory.Create(options);
-        var latch = new InputLatch();
-        var adjusted = false;
+        TouchDevice? device = null;
         var quitting = false;
-        ulong state = 0;
-        Action snapshot = () => state = latch.Read();
 
-        // The SDK serializes these callbacks and the snapshot, including between-frame pulses.
-        device.StateChanged += latch.Update;
-        device.Disconnected += latch.Clear;
-        if (log != null)
-        {
-            device.Diagnostic += message => log.WriteLine($"{DateTime.UtcNow:O} player={playerNo + 1} {message}");
-        }
-
-        TouchStatusProvider.RegisterTouchStatusProvider(playerNo, requestedPlayer =>
-        {
-            if (quitting || requestedPlayer != playerNo) return 0;
-
-            // Only the game thread may patch JudgeAdjust. Reconnects must not add another offset.
-            if (!adjusted && device.IsConnected)
-            {
-                adjusted = true;
-                JudgeAdjust.shouldEnableImplicitly = true;
-                Startup.ApplyPatch(typeof(JudgeAdjust));
-                if (playerNo == 0) JudgeAdjust.b_1P += 1.0;
-                else JudgeAdjust.b_2P += 1.0;
-                MelonLogger.Msg($"[PdxTouch] {playerNo + 1}P connected");
-            }
-
-            device.Poll(snapshot);
-            return state;
-        });
-        Application.quitting += () =>
+        void Shutdown()
         {
             quitting = true;
-            device.Dispose();
-        };
-        device.Start();
+            try
+            {
+                device?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                MelonLogger.Error($"[PdxTouch] Failed to close {playerNo + 1}P: {ex}");
+            }
+        }
+
+        try
+        {
+            var options = new TouchDeviceOptions(settings, connection: new UsbConnectionOptions(identifier: identifier));
+            device = TouchDeviceFactory.Create(options);
+            var latch = new InputLatch();
+            var adjusted = false;
+            ulong state = 0;
+            Action snapshot = () => state = latch.Read();
+
+            // The SDK serializes these callbacks and the snapshot, including between-frame pulses.
+            device.StateChanged += latch.Update;
+            device.Disconnected += latch.Clear;
+            if (log != null)
+            {
+                device.Diagnostic += message => log.WriteLine($"{DateTime.UtcNow:O} player={playerNo + 1} {message}");
+            }
+
+            // A registered provider takes over this player's panel and cannot be removed.
+            device.Start();
+            Application.quitting += Shutdown;
+            TouchStatusProvider.RegisterTouchStatusProvider(playerNo, requestedPlayer =>
+            {
+                if (quitting || requestedPlayer != playerNo) return 0;
+
+                // Only the game thread may patch JudgeAdjust. Reconnects must not add another offset.
+                if (!adjusted && device.IsConnected)
+                {
+                    adjusted = true;
+                    JudgeAdjust.shouldEnableImplicitly = true;
+                    Startup.ApplyPatch(typeof(JudgeAdjust));
+                    if (playerNo == 0) JudgeAdjust.b_1P += 1.0;
+                    else JudgeAdjust.b_2P += 1.0;
+                    MelonLogger.Msg($"[PdxTouch] {playerNo + 1}P connected");
+                }
+
+                device.Poll(snapshot);
+                return state;
+            });
+        }
+        catch (Exception ex)
+        {
+            Application.quitting -= Shutdown;
+            MelonLogger.Error($"[PdxTouch] Failed to register {playerNo + 1}P: {ex}");
+            Shutdown();
+        }
     }
 
     private static TextWriter? OpenLog()
