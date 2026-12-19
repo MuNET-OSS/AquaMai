@@ -32,12 +32,12 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="../ThirdParty/PdxTouch.Core/Runtime/*.cs" Link="PdxTouch.Core/%(Filename)%(Extension)" />
+    <Compile Include="../ThirdParty/PdxTouch/Runtime/*.cs" Link="PdxTouch/%(Filename)%(Extension)" />
   </ItemGroup>
 
-  <Target Name="CheckPdxTouchCore" BeforeTargets="CoreCompile">
-    <Error Condition="!Exists('../ThirdParty/PdxTouch.Core/Runtime/PdxPanel.cs')"
-           Text="PdxTouch.Core is missing. Run git submodule update --init --recursive." />
+  <Target Name="CheckPdxTouch" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('../ThirdParty/PdxTouch/Runtime/PdxPanel.cs')"
+           Text="PdxTouch is missing. Run git submodule update --init --recursive." />
   </Target>
 
   <ItemGroup>

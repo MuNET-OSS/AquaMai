@@ -22,7 +22,7 @@ namespace PdxTouch.Smoke
         {
             AssemblyLoader.LoadAssemblies();
             var mods = AssemblyLoader.GetAssembly(AssemblyLoader.AssemblyName.Mods);
-            Check(mods.GetReferencedAssemblies().All(a => a.Name != "PdxTouch.Core"), "Unexpected external PDX DLL");
+            Check(mods.GetReferencedAssemblies().All(a => a.Name != "PdxTouch"), "Unexpected external PDX DLL");
             var board = mods.GetType("AquaMai.Mods.GameSystem.PdxTouch.PdxTouchDevice", true)!;
             var pathType = mods.GetType("AquaMai.Mods.GameSystem.Lib.WinUsbIo+DevicePath", true)!;
             var usb = mods.GetType("PdxTouch.UsbConnectionOptions", true)!;

@@ -36,7 +36,7 @@
 ## Development
 
 1. Run `git submodule update --init --recursive` to check out
-   [PdxTouch.Core](ThirdParty/PdxTouch.Core). Its runtime sources compile into
+   [PdxTouch](ThirdParty/PdxTouch). Its runtime sources compile into
    AquaMai.Mods. The packaged mod needs no extra PDX assembly.
 1. Copy `Assembly-CSharp.dll` and `AMDaemon.NET.dll` to `Libs` folder.
 1. Install [.NET Framework 4.7.2 Developer Pack](https://dotnet.microsoft.com/en-us/download/dotnet-framework/thank-you/net472-developer-pack-offline-installer)
