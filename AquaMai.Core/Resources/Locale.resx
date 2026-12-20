@@ -166,10 +166,7 @@ You can try to solve it yourself. If not, then ask your friends in the community
         <value>Song Speed</value>
     </data>
     <data name="GameSettingsDetailSongSpeed" xml:space="preserve">
-        <value>Set the starting speed for each song.</value>
-    </data>
-    <data name="SongSpeedUnit" xml:space="preserve">
-        <value>×</value>
+        <value>Automatically apply the specified speed multiplier when a song starts</value>
     </data>
     <data name="ScreenPositionAdjustTip" xml:space="preserve">
         <value>Adjusting Screen Area Position

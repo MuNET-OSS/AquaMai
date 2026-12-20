@@ -12,7 +12,6 @@ using Manager;
 using Monitor;
 using Monitor.Game;
 using Process;
-using UnityEngine;
 using AquaMai.Config.Attributes;
 using AquaMai.Config.Types;
 using AquaMai.Core.Attributes;
@@ -58,17 +57,11 @@ public class PracticeMode
     private static CriAtomExStandardVoicePool stretchPool;
     private static bool gameActive, musicStarted, stretchRoute, legacyPitch, stretchFailed;
     private static int gameGeneration;
-    private static bool startingSpeedApplied, savedKeepNoteSpeed, pendingPracticeMark;
+    private static bool pendingPracticeMark;
 
     public static void OnBeforePatch()
     {
         GameSettingsManager.RegisterSetting(new SongSpeedSetting());
-    }
-
-    private static void ClearStartingSpeed()
-    {
-        if (startingSpeedApplied) keepNoteSpeed = savedKeepNoteSpeed;
-        startingSpeedApplied = pendingPracticeMark = false;
     }
 
     // CRI 会在模块销毁时自动回收该语音池。跨曲复用同一个池：
@@ -202,7 +195,6 @@ public class PracticeMode
             ui = null;
         }
         if (repeatStart >= 0 || repeatEnd >= 0) ClearRepeat();
-        ClearStartingSpeed();
         if (speed != 1f || stretchRoute) SpeedReset();
         if (DebugFeature.Pause) TogglePause();
     }
@@ -367,18 +359,25 @@ public class PracticeMode
         gameGeneration++;
         repeatStart = -1;
         repeatEnd = -1;
-        ClearStartingSpeed();
         speed = 1;
+        
+        #region Mod设置中开启了“歌曲播放倍率”的情况，此时要自动SetSpeed一下
         var percent = SongSpeedSetting.Percent;
-        if (percent != 100 && !isInAdvDemo && !Shim.IsKaleidxScopeMode &&
+        if (percent != 100 // 用户在Mod设置中，“歌曲播放倍率”设置的不是默认1.00x，所以我们的功能就需要启用了
+            && !isInAdvDemo && !Shim.IsKaleidxScopeMode &&
             (!onlyInFreedomMode || (GameManager.IsFreedomMode && GameManager.GetFreedomModeMSec() > 0)))
         {
-            savedKeepNoteSpeed = keepNoteSpeed;
-            keepNoteSpeed = true;
-            startingSpeedApplied = pendingPracticeMark = true;
+            // 在首帧Update时触发一次PracticeMode。
+            // 这是因为，https://github.com/MuNET-OSS/AquaMai/blob/a4e4821acc49e988f5612e5f39a10b7db5182df0/AquaMai.Mods/UX/DontRuinMyAccount.cs#L143
+            // 会在相同的GameProcess.OnStart上打钩子清空ignoreScore标记，因此很可能我们这里通过SetSpeed打的标记反手就被那边给清了。
+            // 所以需要defer到GameProcess的首次更新时再打标记。
+            pendingPracticeMark = true;
+            
             speed = percent / 100f;
             SetSpeed();
         }
+        #endregion
+        
         ui = null;
         prevFreedomModeMSec = GameManager.IsFreedomMode ? GameManager.GetFreedomModeMSec() : -1;
     }
@@ -387,7 +386,6 @@ public class PracticeMode
     [HarmonyPrefix]
     public static void GameProcessPreSetRelease()
     {
-        ClearStartingSpeed();
         gameActive = false;
         musicStarted = false;
         speed = 1;
@@ -398,7 +396,6 @@ public class PracticeMode
     [HarmonyPostfix]
     public static void GameProcessPostRelease()
     {
-        ClearStartingSpeed();
         gameActive = false;
         musicStarted = false;
         speed = 1;

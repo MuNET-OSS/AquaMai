@@ -30,7 +30,7 @@ internal sealed class SongSpeedSetting : IPlayerSettingsItem
     public int Sort => 51;
     public string Name => Locale.GameSettingsNameSongSpeed;
     public string Detail => Locale.GameSettingsDetailSongSpeed;
-    public string GetOptionValue(int player) => (Percent == 100 ? GameSettingsManager.DefaultTag : GameSettingsManager.NormalTag) + (Percent / 100m).ToString("0.00", CultureInfo.InvariantCulture) + Locale.SongSpeedUnit;
+    public string GetOptionValue(int player) => (Percent == 100 ? GameSettingsManager.DefaultTag : GameSettingsManager.NormalTag) + (Percent / 100m).ToString("0.00", CultureInfo.InvariantCulture) + "×";
     public void AddOption(int player) => Change(5);
     public void SubOption(int player) => Change(-5);
     public string GetSpriteFile(int player) => "UI_OPT_E_23_06";
