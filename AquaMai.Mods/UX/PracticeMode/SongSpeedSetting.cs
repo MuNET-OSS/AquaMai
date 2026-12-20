@@ -2,29 +2,20 @@ using System.Globalization;
 using AquaMai.Core.Helpers;
 using AquaMai.Core.Resources;
 using AquaMai.Core.Types;
-using UnityEngine;
 
 namespace AquaMai.Mods.UX.PracticeMode;
 
 // Music and chart time are shared by both monitors. Store one machine preset.
 internal sealed class SongSpeedSetting : IPlayerSettingsItem
 {
-    private const string Key = "AquaMai.PracticeMode.SongSpeedPercent";
-    internal static int Percent
-    {
-        get
-        {
-            var value = PlayerPrefs.GetInt(Key, 100);
-            return value >= 50 && value <= 200 && value % 5 == 0 ? value : 100;
-        }
-    }
+    private static int percent = 100;
+    internal static int Percent => percent;
 
     private static void Change(int delta)
     {
-        var next = Percent + delta;
+        var next = percent + delta;
         if (next < 50 || next > 200) return;
-        PlayerPrefs.SetInt(Key, next);
-        PlayerPrefs.Save();
+        percent = next;
     }
 
     public int Sort => 51;
