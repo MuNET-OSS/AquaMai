@@ -47,6 +47,12 @@ public class PracticeMode
         zh: "在练习模式中变速（0.5x-2.0x）时保持背景音乐音高不变")]
     public static readonly bool keepPitch = true;
 
+    [ConfigEntry(
+        name: "开启“歌曲播放倍率”游戏内选项",
+        en: "Show the song playback speed option in Mod settings and apply that speed when a track starts.",
+        zh: "开启后，游戏内Mod设置中会出现“歌曲播放倍率”选项。通过该选项可让歌曲开始时自动以某个指定的倍速开始（相当于自动进入练习模式）。")]
+    public static readonly bool songSpeedSettingEnabled = false;
+
     public static double repeatStart = -1;
     public static double repeatEnd = -1;
     public static float speed = 1;
@@ -61,7 +67,7 @@ public class PracticeMode
 
     public static void OnBeforePatch()
     {
-        GameSettingsManager.RegisterSetting(new SongSpeedSetting());
+        if (songSpeedSettingEnabled) GameSettingsManager.RegisterSetting(new SongSpeedSetting());
     }
 
     // CRI 会在模块销毁时自动回收该语音池。跨曲复用同一个池：
@@ -362,7 +368,7 @@ public class PracticeMode
         speed = 1;
         
         #region Mod设置中开启了“歌曲播放倍率”的情况，此时要自动SetSpeed一下
-        var percent = SongSpeedSetting.Percent;
+        var percent = songSpeedSettingEnabled ? SongSpeedSetting.Percent : 100;
         if (percent != 100 // 用户在Mod设置中，“歌曲播放倍率”设置的不是默认1.00x，所以我们的功能就需要启用了
             && !isInAdvDemo && !Shim.IsKaleidxScopeMode &&
             (!onlyInFreedomMode || (GameManager.IsFreedomMode && GameManager.GetFreedomModeMSec() > 0)))
