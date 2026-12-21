@@ -18,7 +18,7 @@ internal sealed class SongSpeedSetting : IPlayerSettingsItem
         percent = next;
     }
 
-    public int Sort => 51;
+    public int Sort => 501;
     public string Name => Locale.GameSettingsNameSongSpeed;
     public string Detail => Locale.GameSettingsDetailSongSpeed;
     public string GetOptionValue(int player) => (Percent == 100 ? GameSettingsManager.DefaultTag : GameSettingsManager.NormalTag) + (Percent / 100m).ToString("0.00", CultureInfo.InvariantCulture) + "×";
