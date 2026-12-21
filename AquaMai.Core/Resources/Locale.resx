@@ -162,6 +162,12 @@ You can try to solve it yourself. If not, then ask your friends in the community
     <data name="MoveAnswerSoundUnit" xml:space="preserve">
         <value>ms</value>
     </data>
+    <data name="GameSettingsNameSongSpeed" xml:space="preserve">
+        <value>Song Speed</value>
+    </data>
+    <data name="GameSettingsDetailSongSpeed" xml:space="preserve">
+        <value>Automatically apply the specified speed multiplier when a song starts</value>
+    </data>
     <data name="ScreenPositionAdjustTip" xml:space="preserve">
         <value>Adjusting Screen Area Position
 Currently Adjusting Block: {0}
