@@ -51,12 +51,16 @@ public class Window
             Skips desktop composition, which lowers and steadies display latency. The game minimizes when it loses focus.
             Needs the game to render on the GPU that drives the display, and Windows "fullscreen optimizations" disabled for Sinmai.exe
             (compatibility settings); otherwise Windows emulates it as a composed window, which is slower than the default.
+
+            Due to a segatools bug, exclusive fullscreen may cause the game to hang on aime when loading.
             """,
         zh: """
             使用独占全屏而不是全屏窗口（仅全屏模式）
             跳过桌面合成，显示延迟更低更稳定。游戏失去焦点时会最小化
             需要游戏在驱动该显示器的 GPU 上渲染，并为 Sinmai.exe 禁用 Windows 的“全屏优化”（兼容性设置），
             否则 Windows 会用合成窗口模拟独占全屏，延迟反而比默认更高
+
+            由于 segatools 的缺陷，独占全屏开启时可能导致游戏加载时卡 aime
             """)]
     private static readonly bool exclusiveFullscreen = false;
 
