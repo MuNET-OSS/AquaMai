@@ -229,6 +229,30 @@ public class Window
         }
     }
 
+    // SDEZ 1.70+ (27000) 背景 Shader 仅按屏幕 X 轴裁剪 1P/2P；主相机旋转后屏幕 X 轴含义改变，需修正裁剪范围
+    [EnableGameVersion(27000, noWarn: true)]
+    [EnableIf(nameof(IsRotated))]
+    [HarmonyPatch("ScreenClipSetter", "SetClipX")]
+    [HarmonyPrefix]
+    public static void AdjustScreenClipForRotation(ref float minX, ref float maxX)
+    {
+        // ScreenPositionAdjust 的离屏相机未旋转，渲染到 RT 时仍是左右分屏，不能改动裁剪范围
+        if (ConfigLoader.Config.GetSectionState(typeof(ScreenPositionAdjust)).Enabled) return;
+        // 单人模式交由 SinglePlayer.ScreenClipSetterSetClipX 统一将 1P 放开为 [0, 1]，避免 180° 翻转打乱其 maxX <= 0.5 判断
+        if (ConfigLoader.Config.GetSectionState(typeof(SinglePlayer)).Enabled) return;
+
+        if (orientation == DisplayOrientation.LandscapeFlipped)
+        {
+            (minX, maxX) = (1f - maxX, 1f - minX);
+        }
+        else if (IsPortraitRotated)
+        {
+            // Shader 仅支持 X 轴裁剪，90°/270° 时 X 轴对应主副屏方向，只能放开避免画面被拦腰截断
+            minX = 0f;
+            maxX = 1f;
+        }
+    }
+
     public static void SetResizeable()
     {
         if (hwnd == IntPtr.Zero) return;
