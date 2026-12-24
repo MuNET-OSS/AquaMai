@@ -1,8 +1,16 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using AquaMai.Config.Attributes;
+using AquaMai.Config.Types;
+using AquaMai.Core;
 using AquaMai.Core.Attributes;
+using AquaMai.Core.Helpers;
+using AquaMai.Mods.Utils;
+using HarmonyLib;
+using Main;
 using UnityEngine;
 
 namespace AquaMai.Mods.GameSystem;
@@ -64,6 +72,37 @@ public class Window
             """)]
     private static readonly bool exclusiveFullscreen = false;
 
+    [ConfigEntry(
+        name: "画面旋转",
+        en: """
+            Rotate the game camera inside the game instead of rotating the display in Windows,
+            matching Windows display orientation options (None, Portrait, LandscapeFlipped, PortraitFlipped).
+            Allows keeping the monitor in native landscape to avoid DWM composition latency on portrait setups.
+            Configured Width and Height are swapped automatically for Portrait / PortraitFlipped.
+            """,
+        zh: """
+            在游戏内旋转画面而非在 Windows 中旋转显示器，效果与 Windows 显示设置中的方向一致
+            （None 不旋转 / Portrait 纵向 / LandscapeFlipped 横向翻转 / PortraitFlipped 纵向翻转）
+            让显示器保持原生横屏输出，可避免系统竖屏触发桌面合成导致的显示延迟
+            选择纵向或纵向翻转时，上面设置的宽度和高度会自动互换，无需手动对调
+            """)]
+    private static readonly DisplayOrientation orientation = DisplayOrientation.None;
+
+    private static bool IsRotated => orientation != DisplayOrientation.None;
+    private static bool IsPortraitRotated => orientation is DisplayOrientation.Portrait or DisplayOrientation.PortraitFlipped;
+
+    private static float GetRotationAngle()
+    {
+        // Unity 左手系中 Camera.main 看向 +Z，绕 Z 轴正角度旋转使画面顺时针转动，与 Windows 显示设置方向一致
+        return orientation switch
+        {
+            DisplayOrientation.Portrait => 90f,
+            DisplayOrientation.LandscapeFlipped => 180f,
+            DisplayOrientation.PortraitFlipped => 270f,
+            _ => 0f,
+        };
+    }
+
     private const int GWL_STYLE = -16;
     private const uint WS_WHATEVER = 0x14CF0000;
     private const uint WS_VISIBLE = 0x10000000;    
@@ -73,6 +112,7 @@ public class Window
 
     public static void OnBeforePatch()
     {
+        GuiSizes.Orientation = orientation;
         if (windowed)
         {
             var alreadyWindowed = Screen.fullScreenMode == FullScreenMode.Windowed;
@@ -83,7 +123,9 @@ public class Window
             else
             {
                 alreadyWindowed = false;
-                Screen.SetResolution(width, height, FullScreenMode.Windowed);
+                var targetWidth = IsPortraitRotated ? height : width;
+                var targetHeight = IsPortraitRotated ? width : height;
+                Screen.SetResolution(targetWidth, targetHeight, FullScreenMode.Windowed);
             }
 
             hwnd = GetWindowHandle();
@@ -103,9 +145,87 @@ public class Window
         }
         else
         {
-            var width = Window.width == 0 ? Display.main.systemWidth : Window.width;
-            var height = Window.height == 0 ? Display.main.systemHeight : Window.height;
+            var reqWidth = IsPortraitRotated ? Window.height : Window.width;
+            var reqHeight = IsPortraitRotated ? Window.width : Window.height;
+            var width = reqWidth == 0 ? Display.main.systemWidth : reqWidth;
+            var height = reqHeight == 0 ? Display.main.systemHeight : reqHeight;
             Screen.SetResolution(width, height, exclusiveFullscreen ? FullScreenMode.ExclusiveFullScreen : FullScreenMode.FullScreenWindow);
+        }
+    }
+
+    private static void ApplyCameraRotation(Camera cam)
+    {
+        if (cam == null || !IsRotated) return;
+        var euler = cam.transform.eulerAngles;
+        cam.transform.eulerAngles = new Vector3(euler.x, euler.y, GetRotationAngle());
+
+        // 直接由配置计算未旋转基准半宽/半高，确保在 SinglePlayer/ScreenPositionAdjust 之后或重复调用时幂等
+        var isSinglePlayer = ConfigLoader.Config.GetSectionState(typeof(SinglePlayer)).Enabled;
+        var isScreenPosAdjust = ConfigLoader.Config.GetSectionState(typeof(ScreenPositionAdjust)).Enabled;
+        var baseHalfW = isSinglePlayer ? 540f : 1080f;
+        var baseHalfH = isScreenPosAdjust
+            ? (ScreenPositionAdjust.compactMode ? 540f + 225f : 960f)
+            : (isSinglePlayer && SinglePlayer.HideSubMonitor ? 540f : 960f);
+
+        if (IsPortraitRotated)
+        {
+            // 旋转 90°/270° 后，游戏逻辑宽落在屏幕高上、逻辑高落在屏幕宽上，需按正交高与宽高比共同约束防止裁切
+            var aspect = cam.aspect > 0f ? cam.aspect : (float)Screen.width / Math.Max(1, Screen.height);
+            cam.orthographicSize = Mathf.Max(baseHalfW, baseHalfH / aspect);
+        }
+        else
+        {
+            cam.orthographicSize = baseHalfH;
+        }
+    }
+
+    // 尽早旋转主相机，确保未启用 ExteraMouseInput 时原版 MeshButton.Awake 缓存的屏幕坐标方向正确
+    [EnableIf(nameof(IsRotated))]
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(GameMainObject), "Awake")]
+    public static void RotateCameraOnAwake()
+    {
+        ApplyCameraRotation(Camera.main);
+    }
+
+    private class CameraAspectUpdater : MonoBehaviour
+    {
+        private int lastWidth;
+        private int lastHeight;
+
+        private void Start()
+        {
+            lastWidth = Screen.width;
+            lastHeight = Screen.height;
+        }
+
+        private void Update()
+        {
+            if (Screen.width == lastWidth && Screen.height == lastHeight) return;
+            lastWidth = Screen.width;
+            lastHeight = Screen.height;
+            ApplyCameraRotation(Camera.main);
+        }
+    }
+
+    // 必须是 public 嵌套类，Startup.CollectWantedPatches 才会扫描并注册补丁
+    [EnableIf(typeof(Window), nameof(IsRotated))]
+    [HarmonyPatch]
+    public class CameraRotationLateInit
+    {
+        public static IEnumerable<MethodBase> TargetMethods()
+        {
+            return SinglePlayer.WhateverInitialize.TargetMethods();
+        }
+
+        public static void Postfix()
+        {
+            var cam = Camera.main;
+            ApplyCameraRotation(cam);
+            if (cam != null && cam.gameObject.GetComponent<CameraAspectUpdater>() == null)
+            {
+                cam.gameObject.AddComponent<CameraAspectUpdater>();
+            }
         }
     }
 
