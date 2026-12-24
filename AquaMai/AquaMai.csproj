@@ -88,6 +88,9 @@
     <EmbeddedResource Include="Resources/judgedisplaypro">
       <LogicalName>judgedisplaypro</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="Resources/v170clip.ab">
+      <LogicalName>v170clip.ab</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
 </Project>
