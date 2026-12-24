@@ -137,9 +137,10 @@ public class SelectionDetail
             }
 
 
+            using var _ = GuiSizes.BeginRotatedGui();
             var playerWidth = GuiSizes.PlayerWidth;
             var centerX = GuiSizes.PlayerCenter + playerWidth * player;
-            var y = Screen.height * 0.87f;
+            var y = GuiSizes.ScreenHeight * 0.87f;
             if (ScreenPositionAdjust.TryGetMainScreenRect(player, out var mainRect))
             {
                 playerWidth = mainRect.width;

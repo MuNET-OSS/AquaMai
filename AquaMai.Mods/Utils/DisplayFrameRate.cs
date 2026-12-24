@@ -27,6 +27,7 @@ public class DisplayFrameRate
 
         public void OnGUI()
         {
+            using var _ = GuiSizes.BeginRotatedGui();
             var labelStyle = GUI.skin.GetStyle("label");
             labelStyle.fontSize = GuiSizes.FontSize;
             labelStyle.alignment = TextAnchor.MiddleCenter;

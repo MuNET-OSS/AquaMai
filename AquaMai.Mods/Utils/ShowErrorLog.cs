@@ -113,6 +113,7 @@ public class ShowErrorLog
 
         public void OnGUI()
         {
+            using var _ = GuiSizes.BeginRotatedGui();
             var labelStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = GuiSizes.FontSize,
@@ -128,7 +129,7 @@ public class ShowErrorLog
             int logLineCount = Regex.Matches(_errorLog, "\n").Count + 1;
             float offset = GuiSizes.PlayerCenter * 0.12f;
             var x = GuiSizes.PlayerCenter / 2f + offset / 2f;
-            var y = Screen.height / 1.8f;
+            var y = GuiSizes.ScreenHeight / 1.8f;
             var width = GuiSizes.PlayerCenter - offset;
             var height = GuiSizes.LabelHeight * logLineCount + GuiSizes.Margin * 2;
 

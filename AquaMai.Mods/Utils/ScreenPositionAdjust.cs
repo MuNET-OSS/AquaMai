@@ -157,6 +157,7 @@ public class ScreenPositionAdjust
         private void OnGUI()
         {
             if (index == -1) return;
+            using var _ = GuiSizes.BeginRotatedGui();
             var rect = new Rect(0, 0, GuiSizes.FontSize * 50, GuiSizes.FontSize * 20);
 
             var player = index < 2 ? "1P" : "2P";
