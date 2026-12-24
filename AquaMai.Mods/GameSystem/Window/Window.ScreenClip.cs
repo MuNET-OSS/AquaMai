@@ -116,11 +116,10 @@ public partial class Window
             }
         }
 
-        var isSinglePlayer = ConfigLoader.Config.GetSectionState(typeof(SinglePlayer)).Enabled;
         var worldMinX = -1080f + 2160f * origMinX;
         var worldMaxX = -1080f + 2160f * origMaxX;
-        var worldMinY = -960f;
-        var worldMaxY = isSinglePlayer && SinglePlayer.HideSubMonitor ? 120f : 960f;
+        const float worldMinY = -960f;
+        const float worldMaxY = 960f;
 
         var p0 = cam.WorldToViewportPoint(new Vector3(worldMinX, worldMinY, 0f));
         var p1 = cam.WorldToViewportPoint(new Vector3(worldMaxX, worldMaxY, 0f));
@@ -162,6 +161,8 @@ public partial class Window
     {
         // ScreenPositionAdjust 的离屏相机未旋转，渲染到 RT 时仍是左右分屏，交由原逻辑处理
         if (ConfigLoader.Config.GetSectionState(typeof(ScreenPositionAdjust)).Enabled) return true;
+        // 单人模式已由 SinglePlayer 放开 1P 裁剪且隐藏了 2P，无需加载/替换 Shader
+        if (ConfigLoader.Config.GetSectionState(typeof(SinglePlayer)).Enabled) return true;
         RegisterClipEntry(__instance, minX, maxX);
         ApplyScreenClip(__instance, minX, maxX);
         return false;
