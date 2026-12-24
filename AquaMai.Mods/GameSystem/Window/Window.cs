@@ -81,7 +81,7 @@ public partial class Window
             让显示器保持原生横屏输出，可避免系统竖屏触发桌面合成导致的显示延迟
             选择纵向或纵向翻转时，上面设置的宽度和高度会自动互换，无需手动对调
             """)]
-    private static readonly DisplayOrientation orientation = DisplayOrientation.None;
+    public static readonly DisplayOrientation orientation = DisplayOrientation.None;
 
     private static bool IsRotated => orientation != DisplayOrientation.None;
     private static bool IsPortraitRotated => orientation is DisplayOrientation.Portrait or DisplayOrientation.PortraitFlipped;

@@ -75,24 +75,20 @@ public class ScreenPositionAdjust
     /// </summary>
     private class DynamicRenderTextureResizer : MonoBehaviour
     {
-        private int lastWidth;
         private int lastHeight;
 
         void Start()
         {
-            lastWidth = (int)GuiSizes.ScreenWidth;
             lastHeight = (int)GuiSizes.ScreenHeight;
         }
 
         void Update()
         {
-            var currentWidth = (int)GuiSizes.ScreenWidth;
             var currentHeight = (int)GuiSizes.ScreenHeight;
-            if (currentWidth == lastWidth && currentHeight == lastHeight) return;
+            if (currentHeight == lastHeight) return;
 #if DEBUG
-            MelonLogger.Msg("[ScreenPositionAdjust] Screen size changed, resizing render textures.");
+            MelonLogger.Msg("[ScreenPositionAdjust] Screen height changed, resizing render textures.");
 #endif
-            lastWidth = currentWidth;
             lastHeight = currentHeight;
             if (renderTexture != null)
             {

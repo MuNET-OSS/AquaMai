@@ -13,6 +13,9 @@ namespace AquaMai.Mods.GameSystem.Window;
 
 public partial class Window
 {
+    private static readonly AccessTools.FieldRef<MeshButton, Vector2[]> MeshButtonVertexArrayRef =
+        AccessTools.FieldRefAccess<MeshButton, Vector2[]>("vertexArray");
+
     private static float GetRotationAngle()
     {
         // Unity 左手系中 Camera.main 看向 +Z，绕 Z 轴正角度旋转使画面顺时针转动，与 Windows 显示设置方向一致
@@ -25,7 +28,7 @@ public partial class Window
         };
     }
 
-    private static void ApplyCameraRotation(Camera cam)
+    private static void UpdateCameraTransform(Camera cam)
     {
         if (cam == null || !IsRotated) return;
         var euler = cam.transform.eulerAngles;
@@ -49,8 +52,43 @@ public partial class Window
         {
             cam.orthographicSize = baseHalfH;
         }
+    }
 
+    private static void RefreshMeshButtonVertices(Camera cam)
+    {
+        // ExteraMouseInput 将 vertexArray 存为本地坐标且每帧按 Camera.main 反算，不能覆盖为屏幕坐标
+        if (cam == null || ConfigLoader.Config.GetSectionState(typeof(ExteraMouseInput)).Enabled) return;
+        foreach (var button in UnityEngine.Object.FindObjectsOfType<MeshButton>())
+        {
+            if (button.targetGraphic is not CustomGraphic customGraphic || customGraphic.vertex == null) continue;
+            var count = customGraphic.vertex.Count;
+            var vertices = new Vector2[count];
+            var pos = button.transform.position;
+            for (var i = 0; i < count; i++)
+            {
+                vertices[i] = RectTransformUtility.WorldToScreenPoint(
+                    cam,
+                    new Vector2(pos.x + customGraphic.vertex[i].x, pos.y + customGraphic.vertex[i].y));
+            }
+            MeshButtonVertexArrayRef(button) = vertices;
+        }
+    }
+
+    private static void ApplyCameraRotation(Camera cam)
+    {
+        if (cam == null || !IsRotated) return;
+        UpdateCameraTransform(cam);
         RefreshAllScreenClips();
+        RefreshMeshButtonVertices(cam);
+    }
+
+    // Unity 不保证 MeshButton.Awake 与 GameMainObject.Awake 的顺序；只更新相机变换以免每个按钮重复扫描场景
+    [EnableIf(nameof(IsRotated))]
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(MeshButton), "Awake")]
+    public static void RotateCameraBeforeMeshButtonAwake()
+    {
+        UpdateCameraTransform(Camera.main);
     }
 
     // 尽早旋转主相机，确保未启用 ExteraMouseInput 时原版 MeshButton.Awake 缓存的屏幕坐标方向正确
