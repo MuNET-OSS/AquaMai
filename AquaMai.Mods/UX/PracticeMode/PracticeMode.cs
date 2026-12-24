@@ -54,10 +54,10 @@ public class PracticeMode
     public static readonly bool songSpeedSettingEnabled = false;
 
     [ConfigEntry(
-        name: "开局倍率时保持流速",
-        en: "Keep note speed when applying the starting song speed preset.",
-        zh: "应用歌曲开局倍率时，自动保持音符流速。")]
-    public static readonly bool keepNoteSpeedOnSongStart = true;
+        name: "保持流速功能默认启用",
+        en: "Enable keeping note speed by default when Practice Mode opens.",
+        zh: "打开练习模式时，默认启用保持流速功能。")]
+    public static readonly bool keepNoteSpeedByDefault = true;
 
     public static double repeatStart = -1;
     public static double repeatEnd = -1;
@@ -73,6 +73,7 @@ public class PracticeMode
 
     public static void OnBeforePatch()
     {
+        keepNoteSpeed = keepNoteSpeedByDefault;
         if (songSpeedSettingEnabled) GameSettingsManager.RegisterSetting(new SongSpeedSetting());
     }
 
@@ -384,8 +385,6 @@ public class PracticeMode
             // 会在相同的GameProcess.OnStart上打钩子清空ignoreScore标记，因此很可能我们这里通过SetSpeed打的标记反手就被那边给清了。
             // 所以需要defer到GameProcess的首次更新时再打标记。
             pendingPracticeMark = true;
-            if (keepNoteSpeedOnSongStart)
-                keepNoteSpeed = true;
 
             speed = percent / 100f;
             SetSpeed();
