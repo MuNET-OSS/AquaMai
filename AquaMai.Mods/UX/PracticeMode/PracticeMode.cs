@@ -453,6 +453,7 @@ public class PracticeMode
             (!onlyInFreedomMode || (GameManager.IsFreedomMode && GameManager.GetFreedomModeMSec() > 0))) // onlyInFreedomMode=true情况，则额外检查是否在练习模式内、且时间有剩余，如果不满足则不开启UI。
         {
             keepNoteSpeed = keepNoteSpeedByDefault;
+            GameCtrlResetOptionSpeed();
             ui = ____monitors[0].gameObject.AddComponent<PracticeModeUI>();
         }
         
