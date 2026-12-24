@@ -53,6 +53,12 @@ public class PracticeMode
         zh: "开启后，游戏内Mod设置中会出现“歌曲播放倍率”选项。通过该选项可让歌曲开始时自动以某个指定的倍速开始（相当于自动进入练习模式）。")]
     public static readonly bool songSpeedSettingEnabled = false;
 
+    [ConfigEntry(
+        name: "开局倍率时保持流速",
+        en: "Keep note speed when applying the starting song speed preset.",
+        zh: "应用歌曲开局倍率时，自动保持音符流速。")]
+    public static readonly bool keepNoteSpeedOnSongStart = true;
+
     public static double repeatStart = -1;
     public static double repeatEnd = -1;
     public static float speed = 1;
@@ -378,7 +384,9 @@ public class PracticeMode
             // 会在相同的GameProcess.OnStart上打钩子清空ignoreScore标记，因此很可能我们这里通过SetSpeed打的标记反手就被那边给清了。
             // 所以需要defer到GameProcess的首次更新时再打标记。
             pendingPracticeMark = true;
-            
+            if (keepNoteSpeedOnSongStart)
+                keepNoteSpeed = true;
+
             speed = percent / 100f;
             SetSpeed();
         }
