@@ -34,6 +34,7 @@
   - Utils.DisplayTouchInGame
   - Fancy.GamePlay.JudgeDisplay4B
   - UX.PracticeMode
+  - UX.BrokenPanelAssist
 
 显示:
   - GameSystem.Window
@@ -99,6 +100,8 @@
 调试工具:
   - Utils.AntiLag
   - Tweaks.LockFrameRate
+  - Utils.LocalPlaylog
+  - Utils.LocalNoteLog
   - Utils.LogUserId
   - Utils.LogNetworkRequests
 
