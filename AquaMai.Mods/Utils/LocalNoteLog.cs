@@ -25,6 +25,7 @@ public static class LocalNoteLog
     private static readonly Buffer[] Buffers = { new(), new() };
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     private static bool active;
+    private static float roundSpeed = 1f;
 
     private struct NoteEvent
     {
@@ -81,10 +82,11 @@ public static class LocalNoteLog
         }
     }
 
-    [HarmonyPostfix]
+    [HarmonyPostfix, HarmonyPriority(Priority.Last)]
     [HarmonyPatch(typeof(GameProcess), "OnStart")]
     private static void OnGameStart()
     {
+        roundSpeed = PracticeMode.speed;
         active = true;
         foreach (var buffer in Buffers) buffer.Reset();
     }
@@ -192,7 +194,7 @@ public static class LocalNoteLog
             .Append(",\"difficulty\":").Append(GameManager.SelectDifficultyID[side])
             .Append(",\"trackNo\":").Append(GameManager.MusicTrackNumber)
             .Append(",\"side\":").Append(side)
-            .Append(",\"songSpeed\":").Append(PracticeMode.speed.ToString("0.##", Inv))
+            .Append(",\"songSpeed\":").Append(roundSpeed.ToString("0.##", Inv))
             .Append(",\"eventCount\":").Append(buffer.SeenCount())
             .Append(",\"dropped\":").Append(buffer.Dropped)
             .Append(",\"events\":[");
