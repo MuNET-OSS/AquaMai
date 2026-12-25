@@ -54,12 +54,13 @@ public class ShowNetErrorDetail
                 return;
             }
 
+            using var _ = GuiSizes.BeginRotatedGui();
             var labelStyle = GUI.skin.GetStyle("label");
             labelStyle.fontSize = GuiSizes.FontSize;
             labelStyle.alignment = TextAnchor.MiddleCenter;
 
             var x = GuiSizes.PlayerCenter + GuiSizes.PlayerWidth * .2f;
-            var y = Screen.height * .01f;
+            var y = GuiSizes.ScreenHeight * .01f;
             var width = GuiSizes.FontSize * 15f;
             var height = GuiSizes.LabelHeight * errors.Count + GuiSizes.Margin * 2;
 

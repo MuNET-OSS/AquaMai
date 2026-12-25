@@ -16,6 +16,7 @@ using AquaMai.Config.Attributes;
 using AquaMai.Config.Types;
 using AquaMai.Core.Attributes;
 using MelonLoader;
+using UnityEngine;
 
 namespace AquaMai.Mods.UX.PracticeMode;
 

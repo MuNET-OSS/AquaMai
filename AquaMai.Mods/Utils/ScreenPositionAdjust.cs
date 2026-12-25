@@ -66,7 +66,7 @@ public class ScreenPositionAdjust
 
     private static float GetSizeFactor()
     {
-        return Screen.height / (compactMode ? 1080f + 450f : 1920f);
+        return GuiSizes.ScreenHeight / (compactMode ? 1080f + 450f : 1920f);
     }
 
 
@@ -79,21 +79,22 @@ public class ScreenPositionAdjust
 
         void Start()
         {
-            lastHeight = Screen.height;
+            lastHeight = (int)GuiSizes.ScreenHeight;
         }
 
         void Update()
         {
-            if (Screen.height == lastHeight) return;
+            var currentHeight = (int)GuiSizes.ScreenHeight;
+            if (currentHeight == lastHeight) return;
 #if DEBUG
             MelonLogger.Msg("[ScreenPositionAdjust] Screen height changed, resizing render textures.");
 #endif
-            lastHeight = Screen.height;
+            lastHeight = currentHeight;
             if (renderTexture != null)
             {
                 renderTexture.Release();
                 renderTexture.width = (int)(1080 * 2 * GetSizeFactor());
-                renderTexture.height = (int)(compactMode ? Screen.height / (1080f + 450f) * 1920f : Screen.height);
+                renderTexture.height = (int)(compactMode ? GuiSizes.ScreenHeight / (1080f + 450f) * 1920f : GuiSizes.ScreenHeight);
                 renderTexture.Create();
             }
         }
@@ -111,9 +112,14 @@ public class ScreenPositionAdjust
         if (image == null || mainCamera == null) return false;
 
         image.GetWorldCorners(mainImageCorners);
-        var bottomLeft = mainCamera.WorldToScreenPoint(mainImageCorners[0]);
-        var topRight = mainCamera.WorldToScreenPoint(mainImageCorners[2]);
-        rect = new Rect(bottomLeft.x, Screen.height - topRight.y, topRight.x - bottomLeft.x, topRight.y - bottomLeft.y);
+        // 旋转后 corners[0] 与 corners[2] 不再固定对应左下与右上，先映射到逻辑 IMGUI 坐标再取包围盒
+        var p0 = GuiSizes.ScreenToGuiPoint(mainCamera.WorldToScreenPoint(mainImageCorners[0]));
+        var p2 = GuiSizes.ScreenToGuiPoint(mainCamera.WorldToScreenPoint(mainImageCorners[2]));
+        var minX = Mathf.Min(p0.x, p2.x);
+        var minY = Mathf.Min(p0.y, p2.y);
+        var maxX = Mathf.Max(p0.x, p2.x);
+        var maxY = Mathf.Max(p0.y, p2.y);
+        rect = new Rect(minX, minY, maxX - minX, maxY - minY);
         return true;
     }
 
@@ -147,6 +153,7 @@ public class ScreenPositionAdjust
         private void OnGUI()
         {
             if (index == -1) return;
+            using var _ = GuiSizes.BeginRotatedGui();
             var rect = new Rect(0, 0, GuiSizes.FontSize * 50, GuiSizes.FontSize * 20);
 
             var player = index < 2 ? "1P" : "2P";
@@ -259,7 +266,7 @@ public class ScreenPositionAdjust
                 compactDelta = 195;
             }
 
-            renderTexture = new RenderTexture((int)(1080 * 2 * GetSizeFactor()), (int)(compactMode ? Screen.height / (1080f + 450f) * 1920f : Screen.height), 24, RenderTextureFormat.RGB111110Float)
+            renderTexture = new RenderTexture((int)(1080 * 2 * GetSizeFactor()), (int)(compactMode ? GuiSizes.ScreenHeight / (1080f + 450f) * 1920f : GuiSizes.ScreenHeight), 24, RenderTextureFormat.RGB111110Float)
             {
                 useMipMap = false,
                 autoGenerateMips = false,

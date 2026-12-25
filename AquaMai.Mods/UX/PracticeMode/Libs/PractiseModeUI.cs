@@ -9,7 +9,7 @@ namespace AquaMai.Mods.UX.PracticeMode.Libs;
 
 public class PracticeModeUI : MonoBehaviour
 {
-    private static float windowTop => Screen.height - GuiSizes.PlayerWidth + GuiSizes.PlayerWidth * .22f;
+    private static float windowTop => GuiSizes.ScreenHeight - GuiSizes.PlayerWidth + GuiSizes.PlayerWidth * .22f;
     private static float controlHeight => GuiSizes.PlayerWidth * .13f;
     private static float sideButtonWidth => GuiSizes.PlayerWidth * .1f;
     private static float centerButtonWidth => GuiSizes.PlayerWidth * .28f;
@@ -42,6 +42,7 @@ public class PracticeModeUI : MonoBehaviour
 
     public void OnGUI()
     {
+        using var _ = GuiSizes.BeginRotatedGui();
         var labelStyle = GUI.skin.GetStyle("label");
         labelStyle.fontSize = fontSize;
         labelStyle.alignment = TextAnchor.MiddleCenter;

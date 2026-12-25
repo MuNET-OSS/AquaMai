@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using AquaMai.Config.Attributes;
+using AquaMai.Core.Helpers;
 using AquaMai.Core.Resources;
 using HarmonyLib;
 using Main;
@@ -42,6 +43,7 @@ public class NoAmDaemonAlert : MonoBehaviour
         {
             return;
         }
+        using var _ = GuiSizes.BeginRotatedGui();
         GUIStyle styleTitle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 35,
@@ -55,7 +57,7 @@ public class NoAmDaemonAlert : MonoBehaviour
             wordWrap = true
         };
 
-        GUI.Label(new Rect(50, 50, Screen.width - 50, Screen.height - 500), Locale.NoAmDaemonAlertTitle, styleTitle);
-        GUI.Label(new Rect(50, 50, Screen.width - 50, Screen.height - 50), Locale.NoAmDaemonAlertMessage, style);
+        GUI.Label(new Rect(50, 50, GuiSizes.ScreenWidth - 50, GuiSizes.ScreenHeight - 500), Locale.NoAmDaemonAlertTitle, styleTitle);
+        GUI.Label(new Rect(50, 50, GuiSizes.ScreenWidth - 50, GuiSizes.ScreenHeight - 50), Locale.NoAmDaemonAlertMessage, style);
     }
 }

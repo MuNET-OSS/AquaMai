@@ -283,7 +283,8 @@ public class DontRuinMyAccount
         public void OnGUI()
         {
             if (!ignoreScore) return;
-            var y = Screen.height * .075f;
+            using var _ = GuiSizes.BeginRotatedGui();
+            var y = GuiSizes.ScreenHeight * .075f;
             var width = GuiSizes.FontSize * 20f;
             var x = GuiSizes.PlayerCenter + GuiSizes.PlayerWidth / 2f - width;
             var rect = new Rect(x, y, width, GuiSizes.LabelHeight * 2.5f);

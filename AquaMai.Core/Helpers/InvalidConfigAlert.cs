@@ -40,6 +40,7 @@ public class InvalidConfigAlert : MonoBehaviour
 
     private void OnGUI()
     {
+        using var _ = GuiSizes.BeginRotatedGui();
         GUIStyle style = new GUIStyle(GUI.skin.label)
         {
             fontSize = 25,
@@ -47,6 +48,6 @@ public class InvalidConfigAlert : MonoBehaviour
             wordWrap = true,
         };
 
-        GUI.Label(new Rect(50, 50, Screen.width / 2f, Screen.height / 1920f * 450f), message, style);
+        GUI.Label(new Rect(50, 50, GuiSizes.ScreenWidth / 2f, GuiSizes.ScreenHeight / 1920f * 450f), message, style);
     }
 }
