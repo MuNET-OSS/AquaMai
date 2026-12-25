@@ -54,6 +54,12 @@ public class PracticeMode
         zh: "开启后，游戏内Mod设置中会出现“歌曲播放倍率”选项。通过该选项可让歌曲开始时自动以某个指定的倍速开始（相当于自动进入练习模式）。")]
     public static readonly bool songSpeedSettingEnabled = false;
 
+    [ConfigEntry(
+        name: "保持流速功能默认启用",
+        en: "Enable keeping note speed by default when Practice Mode opens.",
+        zh: "打开练习模式时，默认启用保持流速功能。")]
+    public static readonly bool keepNoteSpeedByDefault = true;
+
     public static double repeatStart = -1;
     public static double repeatEnd = -1;
     public static float speed = 1;
@@ -378,8 +384,9 @@ public class PracticeMode
             // 这是因为，https://github.com/MuNET-OSS/AquaMai/blob/a4e4821acc49e988f5612e5f39a10b7db5182df0/AquaMai.Mods/UX/DontRuinMyAccount.cs#L143
             // 会在相同的GameProcess.OnStart上打钩子清空ignoreScore标记，因此很可能我们这里通过SetSpeed打的标记反手就被那边给清了。
             // 所以需要defer到GameProcess的首次更新时再打标记。
+            keepNoteSpeed = keepNoteSpeedByDefault;
             pendingPracticeMark = true;
-            
+
             speed = percent / 100f;
             SetSpeed();
         }
@@ -446,6 +453,8 @@ public class PracticeMode
         if (KeyListener.GetKeyDownOrLongPress(key, longPress) && ui is null && 
             (!onlyInFreedomMode || (GameManager.IsFreedomMode && GameManager.GetFreedomModeMSec() > 0))) // onlyInFreedomMode=true情况，则额外检查是否在练习模式内、且时间有剩余，如果不满足则不开启UI。
         {
+            keepNoteSpeed = keepNoteSpeedByDefault;
+            GameCtrlResetOptionSpeed();
             ui = ____monitors[0].gameObject.AddComponent<PracticeModeUI>();
         }
         
