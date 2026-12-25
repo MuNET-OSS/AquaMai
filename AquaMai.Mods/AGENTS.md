@@ -13,8 +13,9 @@ AquaMai.Mods/
 │   └── Legacy/         # Version-specific fixes
 ├── GameSystem/         # Behavior changes not possible in stock game
 │   ├── Assets/         # Asset loading (bundles, fonts, images, movies)
-│   ├── ExclusiveTouch/ # USB touch panel support
-│   └── MaimollerIO/    # Custom IO board support
+│   ├── Lib/            # HID access and mouse hit testing
+│   ├── MaimollerIO/    # Custom IO board support
+│   └── PdxTouch/       # PDX, AT32 and FLTouch panel integration
 ├── GameSettings/       # Override existing configurable settings
 ├── Tweaks/             # Stability/robustness patches (no behavior change)
 │   └── TimeSaving/     # Skip screens, reduce wait times

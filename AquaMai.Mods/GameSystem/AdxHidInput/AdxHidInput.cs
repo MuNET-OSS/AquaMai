@@ -243,17 +243,14 @@ public class AdxHidInput
     {
         while (true)
         {
-            if (RealHotPlugSupport)
+            if (!IsDeviceConnected(p))
             {
-                while (!IsDeviceConnected(p))
-                {
-                    Thread.Sleep(500);
-                    TryConnectDevice(p);
-                }
-            }
-            else
-            {
-                if (!IsDeviceConnected(p)) return;
+                // NPro 自己的读写线程可能已断线。先等旧回调结束并清空输入，再决定是否重连。
+                if (deviceKind[p] == DeviceKind.Npro) DisconnectDevice(p);
+                if (!RealHotPlugSupport) return;
+                Thread.Sleep(500);
+                TryConnectDevice(p);
+                continue;
             }
 
             if (!NeedsButtonInput(p))
@@ -265,22 +262,7 @@ public class AdxHidInput
             // NPro：输入由 NproDevice 自己的读线程处理，这里只负责保活与断线检测。
             if (deviceKind[p] == DeviceKind.Npro)
             {
-                var npro = nproDevice[p];
-                if (npro == null)
-                {
-                    if (!RealHotPlugSupport) return;
-                    Thread.Sleep(500);
-                    continue;
-                }
-
-                if (!npro.IsConnected)
-                {
-                    DisconnectDevice(p);
-                    if (!RealHotPlugSupport) return;
-                    continue;
-                }
-
-                npro.TickKeepAlive();
+                nproDevice[p]?.TickKeepAlive();
                 Thread.Sleep(50);
                 continue;
             }
