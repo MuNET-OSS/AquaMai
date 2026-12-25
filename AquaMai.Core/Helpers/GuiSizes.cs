@@ -26,9 +26,9 @@ public static class GuiSizes
         // 与 Window 中主相机旋转方向保持一致，让 IMGUI 的绘制和命中区同步随画面旋转
         return Orientation switch
         {
-            DisplayOrientation.Portrait => Matrix4x4.TRS(new Vector3(Screen.width, 0f, 0f), Quaternion.Euler(0f, 0f, 90f), Vector3.one),
+            DisplayOrientation.PortraitFlipped => Matrix4x4.TRS(new Vector3(Screen.width, 0f, 0f), Quaternion.Euler(0f, 0f, 90f), Vector3.one),
             DisplayOrientation.LandscapeFlipped => Matrix4x4.TRS(new Vector3(Screen.width, Screen.height, 0f), Quaternion.Euler(0f, 0f, 180f), Vector3.one),
-            DisplayOrientation.PortraitFlipped => Matrix4x4.TRS(new Vector3(0f, Screen.height, 0f), Quaternion.Euler(0f, 0f, 270f), Vector3.one),
+            DisplayOrientation.Portrait => Matrix4x4.TRS(new Vector3(0f, Screen.height, 0f), Quaternion.Euler(0f, 0f, 270f), Vector3.one),
             _ => Matrix4x4.identity,
         };
     }

@@ -21,9 +21,9 @@ public partial class Window
         // Unity 左手系中 Camera.main 看向 +Z，绕 Z 轴正角度旋转使画面顺时针转动，与 Windows 显示设置方向一致
         return orientation switch
         {
-            DisplayOrientation.Portrait => 90f,
+            DisplayOrientation.PortraitFlipped => 90f,
             DisplayOrientation.LandscapeFlipped => 180f,
-            DisplayOrientation.PortraitFlipped => 270f,
+            DisplayOrientation.Portrait => 270f,
             _ => 0f,
         };
     }
