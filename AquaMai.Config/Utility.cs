@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
+using AquaMai.Config.Attributes;
 using Tomlet.Models;
 
 namespace AquaMai.Config;
@@ -45,6 +48,40 @@ public static class Utility
     public static bool IsNumberType(Type type)
     {
         return IsIntegerType(type) || IsFloatType(type);
+    }
+
+    public static bool IsScalarType(Type type)
+    {
+        return type == typeof(bool) || IsNumberType(type) || type == typeof(string) || type.IsEnum;
+    }
+
+    public static (FieldInfo Field, ConfigEntryAttribute Attribute, string Name)[] GetConfigObjectFields(Type type)
+    {
+        return type
+            .GetFields(BindingFlags.Instance | BindingFlags.Public)
+            .Select(field => (Field: field, Attribute: field.GetCustomAttribute<ConfigEntryAttribute>()))
+            .Where(item => item.Attribute != null)
+            .Select(item => (item.Field, item.Attribute, ToPascalCase(item.Field.Name)))
+            .ToArray();
+    }
+
+    public static bool IsConfigObjectType(Type type)
+    {
+        return type != null
+            && !type.IsArray
+            && !IsScalarType(type)
+            && type.GetConstructor(Type.EmptyTypes) != null
+            && GetConfigObjectFields(type).Length > 0;
+    }
+
+    public static bool IsScalarArrayType(Type type)
+    {
+        return type != null && type.IsArray && type.GetArrayRank() == 1 && IsScalarType(type.GetElementType());
+    }
+
+    public static bool IsObjectArrayType(Type type)
+    {
+        return type != null && type.IsArray && type.GetArrayRank() == 1 && IsConfigObjectType(type.GetElementType());
     }
 
     public static T ParseTomlValue<T>(TomlValue value)
@@ -110,6 +147,60 @@ public static class Utility
             {
                 throw new InvalidCastException($"Non-enum TOML type: {value.GetType().Name}");
             }
+        }
+        else if (type.IsArray && type.GetArrayRank() == 1)
+        {
+            if (value is not TomlArray tomlArray)
+            {
+                throw new InvalidCastException($"Non-array TOML type: {value.GetType().Name}");
+            }
+
+            var elemType = type.GetElementType();
+            if (IsScalarType(elemType))
+            {
+                var result = Array.CreateInstance(elemType, tomlArray.Count);
+                for (int i = 0; i < tomlArray.Count; i++)
+                {
+                    result.SetValue(ParseTomlValue(elemType, tomlArray[i]), i);
+                }
+                return result;
+            }
+            if (IsConfigObjectType(elemType))
+            {
+                var fields = GetConfigObjectFields(elemType);
+                var knownKeys = new HashSet<string>(fields.Select(f => f.Name), StringComparer.OrdinalIgnoreCase);
+                var result = Array.CreateInstance(elemType, tomlArray.Count);
+                for (int i = 0; i < tomlArray.Count; i++)
+                {
+                    if (tomlArray[i] is not TomlTable itemTable)
+                    {
+                        throw new InvalidCastException($"Expected TOML table at array index {i}, got: {tomlArray[i].GetType().Name}");
+                    }
+
+                    var item = Activator.CreateInstance(elemType);
+                    foreach (var key in itemTable.Keys)
+                    {
+                        if (!knownKeys.Contains(key))
+                        {
+                            Log($"Unrecognized config entry in array item [{i}]: {key}");
+                        }
+                    }
+
+                    foreach (var (field, _, name) in fields)
+                    {
+                        if (TomlTryGetValueCaseInsensitive(itemTable, name, out var fieldValue))
+                        {
+                            field.SetValue(item, ParseTomlValue(field.FieldType, fieldValue));
+                        }
+                    }
+
+                    result.SetValue(item, i);
+                }
+                return result;
+            }
+
+            var currentMethod = MethodBase.GetCurrentMethod();
+            throw new NotImplementedException($"Unsupported config array element type: {elemType.FullName}. Please implement in {currentMethod.DeclaringType.FullName}.{currentMethod.Name}");
         }
         else
         {
