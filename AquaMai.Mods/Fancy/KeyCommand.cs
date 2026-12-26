@@ -15,8 +15,8 @@ public static class KeyCommand
 {
     [ConfigEntry(
         name: "防抖间隔（毫秒）",
-        en: "Minimum interval between triggers of the same command in ms (0 to disable).",
-        zh: "同一条命令两次触发之间的最短间隔，0 为不限制")]
+        en: "Minimum interval between triggers of the same binding in ms (0 to disable).",
+        zh: "同一条绑定项两次触发之间的最短间隔，0 为不限制")]
     public static readonly int debounceMs = 1000;
 
     [ConfigEntry(

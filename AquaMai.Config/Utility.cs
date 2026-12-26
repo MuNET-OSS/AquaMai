@@ -70,7 +70,7 @@ public static class Utility
         return type != null
             && !type.IsArray
             && !IsScalarType(type)
-            && type.GetConstructor(Type.EmptyTypes) != null
+            && (type.IsValueType || type.GetConstructor(Type.EmptyTypes) != null)
             && GetConfigObjectFields(type).Length > 0;
     }
 

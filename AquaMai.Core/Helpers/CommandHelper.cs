@@ -12,8 +12,12 @@ public static class CommandHelper
 
         try
         {
+#if DEBUG
             MelonLogger.Msg($"[{logTag}] Executing: {command}");
-            var process = new System.Diagnostics.Process();
+#else
+            MelonLogger.Msg($"[{logTag}] Executing command");
+#endif
+            using var process = new System.Diagnostics.Process();
             process.StartInfo.FileName = "cmd.exe";
             process.StartInfo.Arguments = "/c " + command;
             process.StartInfo.UseShellExecute = true;
@@ -23,7 +27,11 @@ public static class CommandHelper
         }
         catch (Exception e)
         {
+#if DEBUG
             MelonLogger.Error($"[{logTag}] Failed to execute '{command}': {e}");
+#else
+            MelonLogger.Error($"[{logTag}] Failed to execute command: {e}");
+#endif
         }
     }
 }

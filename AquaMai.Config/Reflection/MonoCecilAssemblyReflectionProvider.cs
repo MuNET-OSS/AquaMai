@@ -300,7 +300,10 @@ public class MonoCecilReflectionProvider : IReflectionProvider
     private static object ParseArrayDefaultValue(Instruction instruction, Type fieldType)
     {
         var elemType = fieldType.GetElementType();
-        if (instruction != null && instruction.OpCode == OpCodes.Call && (instruction.Operand as MethodReference)?.Name == "Empty")
+        if (instruction != null && instruction.OpCode == OpCodes.Call
+            && instruction.Operand is MethodReference methodRef
+            && methodRef.DeclaringType?.FullName == typeof(Array).FullName
+            && methodRef.Name == "Empty")
         {
             return Array.CreateInstance(elemType, 0);
         }
