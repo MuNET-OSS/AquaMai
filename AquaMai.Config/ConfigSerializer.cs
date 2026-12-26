@@ -79,10 +79,9 @@ public class ConfigSerializer(IConfigSerializer.Options Options) : IConfigSerial
 
             AppendComment(sb, section.Attribute.Comment);
 
+            var sectionCommented = sectionState.IsDefault && !sectionState.Enabled && !section.Attribute.AlwaysEnabled;
             if (// If the section is hidden and hidden by default, print it as commented.
-                sectionState.IsDefault && !sectionState.Enabled &&
-                // If the section is marked as always enabled, print it normally.
-                !section.Attribute.AlwaysEnabled)
+                sectionCommented)
             {
                 sb.AppendLine($"#[{section.Path}]");
             }
@@ -106,9 +105,13 @@ public class ConfigSerializer(IConfigSerializer.Options Options) : IConfigSerial
                 // Otherwise, don't print the "Disabled" meta entry.
             }
 
-            // Print entries.
+            // Print scalar and scalar-array entries first; [[Section.Array]] switches the active TOML table context.
             foreach (var entry in section.entries)
             {
+                if (Utility.IsObjectArrayType(entry.Field.FieldType))
+                {
+                    continue;
+                }
                 var entryState = config.GetEntryState(entry);
                 AppendComment(sb, entry.Attribute.Comment);
                 if (((ConfigEntryAttribute)entry.Attribute).SpecialConfigEntry == SpecialConfigEntry.Locale && Options.OverrideLocaleValue)
@@ -119,6 +122,16 @@ public class ConfigSerializer(IConfigSerializer.Options Options) : IConfigSerial
                 {
                     AppendEntry(sb, section.Path, entry.Name, entryState.Value, entryState.IsDefault);
                 }
+            }
+
+            foreach (var entry in section.entries)
+            {
+                if (!Utility.IsObjectArrayType(entry.Field.FieldType))
+                {
+                    continue;
+                }
+                var entryState = config.GetEntryState(entry);
+                AppendObjectArrayEntry(sb, section.Path, entry, entryState.Value as Array, entryState.IsDefault, sectionCommented);
             }
         }
 
@@ -148,6 +161,18 @@ public class ConfigSerializer(IConfigSerializer.Options Options) : IConfigSerial
         {
             return new TomlDouble(Convert.ToDouble(value)).SerializedValue;
         }
+        else if (Utility.IsScalarArrayType(type) && value is Array array)
+        {
+            var sb = new StringBuilder();
+            sb.Append('[');
+            for (int i = 0; i < array.Length; i++)
+            {
+                if (i > 0) sb.Append(", ");
+                sb.Append(SerializeTomlValue($"{diagnosticPath}[{i}]", array.GetValue(i)));
+            }
+            sb.Append(']');
+            return sb.ToString();
+        }
         else
         {
             var currentMethod = MethodBase.GetCurrentMethod();
@@ -171,6 +196,53 @@ public class ConfigSerializer(IConfigSerializer.Options Options) : IConfigSerial
             foreach (var line in comment.Split('\n'))
             {
                 sb.AppendLine($"## {line}");
+            }
+        }
+    }
+
+    private void AppendObjectArrayEntry(
+        StringBuilder sb,
+        string sectionPath,
+        Reflection.ReflectionManager.Entry entry,
+        Array array,
+        bool isDefault,
+        bool sectionCommented)
+    {
+        var elemType = entry.Field.FieldType.GetElementType();
+        var fields = Utility.GetConfigObjectFields(elemType);
+        var tablePath = $"{sectionPath}.{entry.Name}";
+
+        AppendComment(sb, entry.Attribute.Comment);
+
+        if (array == null || array.Length == 0)
+        {
+            var sampleItem = Activator.CreateInstance(elemType);
+            sb.AppendLine($"#[[{tablePath}]]");
+            foreach (var (field, attr, name) in fields)
+            {
+                AppendComment(sb, attr.Comment);
+                AppendEntry(sb, tablePath, name, field.GetValue(sampleItem), commented: true);
+            }
+            return;
+        }
+
+        var commented = sectionCommented || isDefault;
+        var prefix = commented ? "#" : "";
+        for (int i = 0; i < array.Length; i++)
+        {
+            if (i > 0)
+            {
+                sb.AppendLine();
+            }
+            var item = array.GetValue(i) ?? Activator.CreateInstance(elemType);
+            sb.AppendLine($"{prefix}[[{tablePath}]]");
+            foreach (var (field, attr, name) in fields)
+            {
+                if (i == 0)
+                {
+                    AppendComment(sb, attr.Comment);
+                }
+                AppendEntry(sb, tablePath, name, field.GetValue(item), commented: commented);
             }
         }
     }

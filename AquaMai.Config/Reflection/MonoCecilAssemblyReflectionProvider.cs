@@ -106,6 +106,12 @@ public class MonoCecilReflectionProvider : IReflectionProvider
         };
 
     private Type GetRuntimeType(TypeReference typeReference) {
+        if (typeReference.IsArray)
+        {
+            var arrayType = (ArrayType)typeReference;
+            var elementType = GetRuntimeType(arrayType.ElementType);
+            return arrayType.Rank == 1 ? elementType.MakeArrayType() : elementType.MakeArrayType(arrayType.Rank);
+        }
         if (typeReference.IsGenericInstance)
         {
             var genericInstance = (GenericInstanceType)typeReference;
@@ -114,7 +120,9 @@ public class MonoCecilReflectionProvider : IReflectionProvider
             return genericType.MakeGenericType(genericArguments);
         }
 
-        var type = Type.GetType(typeReference.FullName);
+        // 动态加载的 AquaMai.Config 里的 Types.* 未注册进全局 Type.GetType 默认搜索范围，需优先查自身程序集
+        var type = typeof(MonoCecilReflectionProvider).Assembly.GetType(typeReference.FullName)
+            ?? Type.GetType(typeReference.FullName);
         if (type == null)
         {
             throw new TypeLoadException($"Type {typeReference.FullName} not found.");
@@ -131,34 +139,41 @@ public class MonoCecilReflectionProvider : IReflectionProvider
             var store = cctor.Body.Instructions.SingleOrDefault(i => i.OpCode == OpCodes.Stsfld && i.Operand == cField);
             if (store != null)
             {
-                var loadOperand = ParseConstantLoadOperand(store.Previous);
-                if (fieldType == typeof(bool))
+                if (fieldType.IsArray && fieldType.GetArrayRank() == 1)
                 {
-                    defaultValue = Convert.ToBoolean(loadOperand);
-                }
-                else if (loadOperand is int or long && fieldType.IsPrimitive)
-                {
-                    // IL pushes integer constants as int32 (int64 after conv.i8) whatever the field's type. Without the cast,
-                    // a ushort default reads as int, never Equals the typed value, and editors write it out as changed.
-                    // Unchecked: the constant holds the field's bits (uint 3000000000 is pushed as -1294967296).
-                    var bits = Convert.ToInt64(loadOperand);
-                    defaultValue = Type.GetTypeCode(fieldType) switch
-                    {
-                        TypeCode.SByte => (object)unchecked((sbyte)bits),
-                        TypeCode.Byte => unchecked((byte)bits),
-                        TypeCode.Int16 => unchecked((short)bits),
-                        TypeCode.UInt16 => unchecked((ushort)bits),
-                        TypeCode.Int32 => unchecked((int)bits),
-                        TypeCode.UInt32 => unchecked((uint)bits),
-                        TypeCode.Int64 => bits,
-                        TypeCode.UInt64 => unchecked((ulong)bits),
-                        TypeCode.Char => unchecked((char)bits),
-                        _ => loadOperand,
-                    };
+                    defaultValue = ParseArrayDefaultValue(store.Previous, fieldType);
                 }
                 else
                 {
-                    defaultValue = loadOperand;
+                    var loadOperand = ParseConstantLoadOperand(store.Previous);
+                    if (fieldType == typeof(bool))
+                    {
+                        defaultValue = Convert.ToBoolean(loadOperand);
+                    }
+                    else if (loadOperand is int or long && fieldType.IsPrimitive)
+                    {
+                        // IL pushes integer constants as int32 (int64 after conv.i8) whatever the field's type. Without the cast,
+                        // a ushort default reads as int, never Equals the typed value, and editors write it out as changed.
+                        // Unchecked: the constant holds the field's bits (uint 3000000000 is pushed as -1294967296).
+                        var bits = Convert.ToInt64(loadOperand);
+                        defaultValue = Type.GetTypeCode(fieldType) switch
+                        {
+                            TypeCode.SByte => (object)unchecked((sbyte)bits),
+                            TypeCode.Byte => unchecked((byte)bits),
+                            TypeCode.Int16 => unchecked((short)bits),
+                            TypeCode.UInt16 => unchecked((ushort)bits),
+                            TypeCode.Int32 => unchecked((int)bits),
+                            TypeCode.UInt32 => unchecked((uint)bits),
+                            TypeCode.Int64 => bits,
+                            TypeCode.UInt64 => unchecked((ulong)bits),
+                            TypeCode.Char => unchecked((char)bits),
+                            _ => loadOperand,
+                        };
+                    }
+                    else
+                    {
+                        defaultValue = loadOperand;
+                    }
                 }
             }
         }
@@ -282,6 +297,27 @@ public class MonoCecilReflectionProvider : IReflectionProvider
         }
     }
 
+    private static object ParseArrayDefaultValue(Instruction instruction, Type fieldType)
+    {
+        var elemType = fieldType.GetElementType();
+        if (instruction != null && instruction.OpCode == OpCodes.Call
+            && instruction.Operand is MethodReference methodRef
+            && methodRef.DeclaringType?.FullName == typeof(Array).FullName
+            && methodRef.Name == "Empty")
+        {
+            return Array.CreateInstance(elemType, 0);
+        }
+        if (instruction != null && instruction.OpCode == OpCodes.Newarr)
+        {
+            var len = Convert.ToInt32(ParseConstantLoadOperand(instruction.Previous));
+            if (len == 0)
+            {
+                return Array.CreateInstance(elemType, 0);
+            }
+        }
+        throw new NotImplementedException($"Unsupported array default initializer for {fieldType.FullName}: {instruction}. Only empty arrays are currently supported.");
+    }
+
     private static object GetDefaultValue(Type type)
     {
         if (type.IsValueType)
@@ -291,6 +327,10 @@ public class MonoCecilReflectionProvider : IReflectionProvider
         else if (type == typeof(string))
         {
             return string.Empty;
+        }
+        else if (type.IsArray && type.GetArrayRank() == 1)
+        {
+            return Array.CreateInstance(type.GetElementType(), 0);
         }
         else
         {

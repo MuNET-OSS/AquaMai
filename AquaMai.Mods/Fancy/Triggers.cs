@@ -1,6 +1,5 @@
-﻿using System;
-using System.Diagnostics;
-using AquaMai.Config.Attributes;
+﻿using AquaMai.Config.Attributes;
+using AquaMai.Core.Helpers;
 using HarmonyLib;
 using Process;
 
@@ -33,7 +32,7 @@ public class Triggers
     {
         if (!string.IsNullOrWhiteSpace(execOnIdle))
         {
-            Exec(execOnIdle);
+            CommandHelper.Execute(execOnIdle, hideWindow: true, logTag: "Triggers");
         }
     }
 
@@ -43,7 +42,7 @@ public class Triggers
     {
         if (!string.IsNullOrWhiteSpace(execOnEntry))
         {
-            Exec(execOnEntry);
+            CommandHelper.Execute(execOnEntry, hideWindow: true, logTag: "Triggers");
         }
     }
 
@@ -53,19 +52,7 @@ public class Triggers
     {
         if (!string.IsNullOrWhiteSpace(execOnEntry))
         {
-            Exec(execOnEntry);
+            CommandHelper.Execute(execOnEntry, hideWindow: true, logTag: "Triggers");
         }
-    }
-
-    private static void Exec(string command)
-    {
-        var process = new System.Diagnostics.Process();
-        process.StartInfo.FileName = "cmd.exe";
-        process.StartInfo.Arguments = "/c " + command;
-        process.StartInfo.UseShellExecute = true;
-        process.StartInfo.WindowStyle = ProcessWindowStyle.Hidden;
-        process.StartInfo.WorkingDirectory = Environment.CurrentDirectory;
-
-        process.Start();
     }
 }
