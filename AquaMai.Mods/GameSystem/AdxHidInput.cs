@@ -1,10 +1,7 @@
 using System;
-using System.Collections.Concurrent;
 using System.IO.Pipes;
 using System.Linq;
-using System.Reflection;
 using System.Threading;
-using System.Threading.Tasks;
 using AMDaemon;
 using AquaMai.Config.Attributes;
 using AquaMai.Config.Types;
@@ -13,215 +10,78 @@ using AquaMai.Core.Helpers;
 using AquaMai.Mods.Fix;
 using AquaMai.Mods.GameSystem.Lib;
 using AquaMai.Mods.Tweaks;
-using Comio;
 using HarmonyLib;
 using HidLibrary;
 using Main;
 using Manager;
-using Mecha;
 using MelonLoader;
 using UnityEngine;
 
-namespace AquaMai.Mods.GameSystem.AdxHidInput;
+namespace AquaMai.Mods.GameSystem;
 
 [ConfigSection(
-    name: "ADX / NPRO HID",
+    name: "ADX HID",
     defaultOn: true,
-    en: "Input using ADX / NPRO HID (If you are not using ADX / NPRO, enabling this won't do anything)",
-    zh: "使用 ADX / NPRO 的自定义输入（没有 ADX / NPRO 的话开了也不会加载，也没有坏处）")]
-[ConfigCollapseNamespace]
+    en: "Input using ADX HID (If you are not using ADX, enabling this won't do anything)",
+    zh: "使用 ADX 的自定义输入（没有 ADX 的话开了也不会加载，也没有坏处）")]
 public class AdxHidInput
 {
-    private const int NoronDxVid = 0x2E3C;
-    private const int NoronDx1PProductId = 0x5751;
-    private const int NoronDx2PProductId = 0x5752;
-    private const int NoronDxReportLength = 8;
-    private const ulong TouchMask = (1UL << 34) - 1;
-
-    private static readonly int[] buttonBitMap = [5, 4, 3, 2, 9, 8, 7, 6];
     private static HidDevice[] adxController = new HidDevice[2];
     private static byte[][] readBuffer = [null, null];
     private static readonly InputLatch[] inputLatch = [new(), new()];
-    private static readonly InputLatch[] touchLatch = [new(), new()];
     private static double[] td = [0, 0];
     private static bool keyEnabled, pipeEnabled;
     private static bool[] hidThreadRunning = [false, false];
     private static bool[] connected = [false, false];
-    private static bool[] useNoronDxProtocol = [false, false];
-    private static bool[] touchProviderPending = [false, false];
-    private static bool[] touchProviderRegistered = [false, false];
     private static bool[] ledBrightnessAdjusted = [false, false];
-
-    /// <summary>
-    /// NPro 自定义固件走 WinUSB（GAME 管道），与 ADX/IO4 的 HID 并列。
-    /// 每个玩家槽位同一时刻只会是其中一种，上层输入/灯光逻辑共用。
-    /// </summary>
-    private static readonly NproDevice[] nproDevice = [null, null];
-    private static readonly int[] lastTopLedRgb = [-1, -1];
-
-    /// <summary>该槽位当前使用的传输方式。</summary>
-    private enum DeviceKind
-    {
-        None,
-        Hid,
-        Npro,
-    }
-
-    private static readonly DeviceKind[] deviceKind = [DeviceKind.None, DeviceKind.None];
-
-    /// <summary>1P/2P 的 VID/PID；NPro 的 GAME 管道按 PID 区分玩家。</summary>
-    private static int NoronPidFor(int p) => p == 0 ? NoronDx1PProductId : NoronDx2PProductId;
-
-    private static void HandleNproInput(int p, ulong touch, byte buttons, byte extButtons)
-    {
-        touchLatch[p].Update(touch & TouchMask);
-
-        ulong buttonState = 0;
-        if (IsButtonInputEnabled(p))
-        {
-            for (int i = 0; i < buttonBitMap.Length; i++)
-            {
-                if ((buttons & (1 << i)) != 0)
-                {
-                    buttonState |= 1UL << buttonBitMap[i];
-                }
-            }
-
-            buttonState |= (ulong)(extButtons & 0x0F) << 10;
-        }
-
-        inputLatch[p].Update(buttonState);
-    }
-
-    private static bool TryConnectNpro(int p)
-    {
-        try
-        {
-            var device = new NproDevice(p, (touch, buttons, ext) => HandleNproInput(p, touch, buttons, ext));
-            if (!device.TryConnect())
-            {
-                device.Dispose();
-                return false;
-            }
-
-            nproDevice[p] = device;
-            deviceKind[p] = DeviceKind.Npro;
-            var topRgb = Volatile.Read(ref lastTopLedRgb[p]);
-            if (topRgb >= 0)
-            {
-                device.SetTopLedColor((byte)(topRgb >> 16), (byte)(topRgb >> 8), (byte)topRgb);
-            }
-            connected[p] = true;
-            touchProviderPending[p] = true;
-            MelonLogger.Msg($"[HidInput] Device {p + 1}P connected (NPro WinUSB)");
-            return true;
-        }
-        catch (Exception e)
-        {
-            MelonLogger.Msg($"[HidInput] NPro {p + 1}P 连接失败: {e.Message}");
-            return false;
-        }
-    }
 
     private static bool TryConnectDevice(int p)
     {
-        // 新固件的 NPro 不再暴露 HID，优先尝试 WinUSB GAME 管道；
-        // 旧固件仍是 HID，回落到下面的枚举逻辑即可。
-        if (deviceKind[p] == DeviceKind.None && TryConnectNpro(p)) return true;
-
         var device = p == 0
-            ? HidDevices.Enumerate(NoronDxVid, NoronDx1PProductId)
-                .Concat(HidDevices.Enumerate(0x2E3C, [0x5750, 0x5767]))
-                .FirstOrDefault(it => !it.DevicePath.EndsWith("kbd"))
-            : HidDevices.Enumerate(NoronDxVid, NoronDx2PProductId)
-                .Concat(HidDevices.Enumerate(0x2E4C, 0x5750))
-                .Concat(HidDevices.Enumerate(0x2E3C, 0x5768))
-                .FirstOrDefault(it => !it.DevicePath.EndsWith("kbd"));
+            ? HidDevices.Enumerate(0x2E3C, [0x5750, 0x5767]).FirstOrDefault(it => !it.DevicePath.EndsWith("kbd"))
+            : HidDevices.Enumerate(0x2E4C, 0x5750).Concat(HidDevices.Enumerate(0x2E3C, 0x5768)).FirstOrDefault(it => !it.DevicePath.EndsWith("kbd"));
 
         if (device == null) return false;
 
         adxController[p] = device;
         device.OpenDevice();
         readBuffer[p] = new byte[device.Capabilities.InputReportByteLength];
-        useNoronDxProtocol[p] = device.Attributes.ProductId is NoronDx1PProductId or NoronDx2PProductId;
         connected[p] = true;
-        deviceKind[p] = DeviceKind.Hid;
-        if (useNoronDxProtocol[p])
-        {
-            touchProviderPending[p] = true;
-        }
-        MelonLogger.Msg($"[HidInput] Device {p + 1}P connected{(useNoronDxProtocol[p] ? " (NPro)" : "")}");
+        MelonLogger.Msg($"[HidInput] Device {p + 1}P connected");
 
         return true;
     }
 
     private static bool IsDeviceConnected(int p)
     {
-        if (deviceKind[p] == DeviceKind.Npro)
-            return nproDevice[p] != null && nproDevice[p].IsConnected;
         return adxController[p] != null && connected[p];
-    }
-
-    private static void RegisterPendingTouchProviders()
-    {
-        for (int p = 0; p < touchProviderPending.Length; p++)
-        {
-            if (!touchProviderPending[p]) continue;
-            touchProviderPending[p] = false;
-            if (touchProviderRegistered[p]) continue;
-            TouchStatusProvider.RegisterTouchStatusProvider(p, GetTouchState);
-            touchProviderRegistered[p] = true;
-        }
     }
 
     private static void DisconnectDevice(int p)
     {
-        var npro = nproDevice[p];
-        if (npro != null)
-        {
-            try
-            {
-                npro.Dispose();
-            }
-            catch
-            {
-                // ignore
-            }
-
-            nproDevice[p] = null;
-        }
-
         var device = adxController[p];
-        if (device != null)
+        if (device == null) return;
+
+        try
         {
-            try
-            {
-                device.CloseDevice();
-            }
-            catch
-            {
-                // ignore
-            }
+            device.CloseDevice();
+        }
+        catch
+        {
+            // ignore
         }
 
         connected[p] = false;
         adxController[p] = null;
         readBuffer[p] = null;
-        deviceKind[p] = DeviceKind.None;
 
         inputLatch[p].Clear();
-        touchLatch[p].Clear();
-        useNoronDxProtocol[p] = false;
-        touchProviderPending[p] = false;
 
         MelonLogger.Msg($"[HidInput] Device {p + 1}P disconnected");
     }
 
     private static bool NeedsButtonInput(int p)
     {
-        // NPro 的 GAME 管道始终可用于输入。
-        if (deviceKind[p] == DeviceKind.Npro) return true;
-
         var device = adxController[p];
         if (device == null) return false;
         try
@@ -262,35 +122,6 @@ public class AdxHidInput
                 continue;
             }
 
-            // NPro：输入由 NproDevice 自己的读线程处理，这里只负责保活与断线检测。
-            if (deviceKind[p] == DeviceKind.Npro)
-            {
-                var npro = nproDevice[p];
-                if (npro == null)
-                {
-                    if (!RealHotPlugSupport) return;
-                    Thread.Sleep(500);
-                    continue;
-                }
-
-                if (!npro.IsConnected)
-                {
-                    DisconnectDevice(p);
-                    if (!RealHotPlugSupport) return;
-                    continue;
-                }
-
-                npro.TickKeepAlive();
-                Thread.Sleep(50);
-                continue;
-            }
-
-            if (!useNoronDxProtocol[p] && !IsButtonInputEnabled(p))
-            {
-                Thread.Sleep(500);
-                continue;
-            }
-
             var device = adxController[p];
             if (device == null) continue;
 
@@ -298,24 +129,7 @@ public class AdxHidInput
             {
                 var buf = readBuffer[p];
                 if (buf == null) continue;
-                if (!HidRawIO.Read(device, buf, out var bytesRead))
-                {
-                    DisconnectDevice(p);
-                    if (!RealHotPlugSupport) return;
-                    continue;
-                }
-
-                if (useNoronDxProtocol[p])
-                {
-                    if (!TryProcessNoronDxReport(p, buf, bytesRead))
-                    {
-                        DisconnectDevice(p);
-                        if (!RealHotPlugSupport) return;
-                    }
-                    continue;
-                }
-
-                if (bytesRead <= 13)
+                if (!HidRawIO.Read(device, buf, out var bytesRead) || bytesRead <= 13)
                 {
                     DisconnectDevice(p);
                     if (!RealHotPlugSupport) return;
@@ -337,49 +151,8 @@ public class AdxHidInput
         }
     }
 
-    private static bool TryProcessNoronDxReport(int p, byte[] buffer, int bytesRead)
-    {
-        if (bytesRead < NoronDxReportLength) return false;
-
-        var offset = bytesRead >= NoronDxReportLength + 1 && buffer[0] == 0 ? 1 : 0;
-        if (bytesRead < offset + NoronDxReportLength) return false;
-
-        ulong touchState = 0;
-        for (int i = 0; i < 6; i++)
-        {
-            touchState |= (ulong)buffer[offset + i] << (i * 8);
-        }
-        var activeTouchState = touchState & TouchMask;
-        touchLatch[p].Update(activeTouchState);
-
-        ulong buttonState = 0;
-        if (IsButtonInputEnabled(p))
-        {
-            var buttons = buffer[offset + 6];
-            for (int i = 0; i < buttonBitMap.Length; i++)
-            {
-                if ((buttons & (1 << i)) != 0)
-                {
-                    buttonState |= 1UL << buttonBitMap[i];
-                }
-            }
-
-            buttonState |= (ulong)(buffer[offset + 7] & 0x0F) << 10;
-        }
-        inputLatch[p].Update(buttonState);
-        return true;
-    }
-
-    private static ulong GetTouchState(int p)
-    {
-        var hasTouch = deviceKind[p] == DeviceKind.Npro || useNoronDxProtocol[p];
-        return hasTouch ? touchLatch[p].ReadBits(TouchMask) : 0;
-    }
-
     private static void TdInit(int p)
     {
-        if (useNoronDxProtocol[p]) return;
-
         adxController[p].OpenDevice();
         var arr = new byte[64];
         arr[0] = 71;
@@ -401,7 +174,7 @@ public class AdxHidInput
         {
             ledBrightnessAdjusted[p] = true;
             LedBrightnessControl.shouldEnableImplicitly = true;
-            if(p == 0)
+            if (p == 0)
             {
                 LedBrightnessControl.button1p *= 0.8f;
                 LedBrightnessControl.cabinet1p *= 0.8f;
@@ -446,13 +219,12 @@ public class AdxHidInput
 
         for (int i = 0; i < 2; i++)
         {
-            var buttonInputEnabled = IsButtonInputEnabled(i);
-            if (!buttonInputEnabled && !useNoronDxProtocol[i] && deviceKind[i] != DeviceKind.Npro && !RealHotPlugSupport) continue;
+            if (i == 0 ? p1DisableButtons : p2DisableButtons) continue;
             if (hidThreadRunning[i]) continue;
-            if (!RealHotPlugSupport && adxController[i] == null && deviceKind[i] != DeviceKind.Npro) continue;
+            if (!RealHotPlugSupport && adxController[i] == null) continue;
             if (!RealHotPlugSupport && !NeedsButtonInput(i)) continue;
 
-            keyEnabled |= buttonInputEnabled;
+            keyEnabled = true;
             hidThreadRunning[i] = true;
             var p = i;
             var hidThread = new Thread(() => HidInputThread(p))
@@ -465,7 +237,6 @@ public class AdxHidInput
 
     public static void OnAfterPatch()
     {
-        RegisterPendingTouchProviders();
         for (int i = 0; i < td.Length; i++)
         {
             if (td[i] > 0)
@@ -477,13 +248,6 @@ public class AdxHidInput
         JvsSwitchHook.RegisterButtonChecker(IsButtonPushed);
         JvsSwitchHook.RegisterAuxiliaryStateProvider(GetAuxiliaryState);
         JvsSwitchHook.RegisterCustomFnStateProvider(GetCustomFnState);
-    }
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(GameMain), "Update")]
-    public static void PreGameMainUpdate()
-    {
-        RegisterPendingTouchProviders();
     }
 
     private static bool IsButtonPushed(int playerNo, int buttonIndex1To8)
@@ -541,11 +305,6 @@ public class AdxHidInput
     {
         keyMaps[0] = [p1Button1, p1Button2, p1Button3, p1Button4];
         keyMaps[1] = [p2Button1, p2Button2, p2Button3, p2Button4];
-    }
-
-    private static bool IsButtonInputEnabled(int p)
-    {
-        return p == 0 ? !p1DisableButtons : !p2DisableButtons;
     }
 
     private static void ApplyAuxiliaryInput(ref AuxiliaryState state, IOKeyMap keyMap, bool isPushed, int playerNo)
@@ -732,72 +491,6 @@ public class AdxHidInput
             {
             }
             pipeServer = null;
-        }
-    }
-
-    /// <summary>
-    /// NPro 的灯光接管：在 BoardCtrlBase.SendForceCommand 拦截并转发游戏的原始 SEGA 灯板帧。
-    ///
-    /// 组包与游戏 IoCtrl 完全一致，fade 仍由板子插值，因此视觉行为与真机 1:1；
-    /// mod 只负责"有个东西在发"，从而避免游戏静置时 LED 通道静默、固件 5s 超时
-    /// 回落到 idle 灯效。
-    /// </summary>
-    /// <remarks>
-    /// 类级 <see cref="HarmonyPatch"/> 是必需的：Startup 收集嵌套补丁时，
-    /// 会跳过没有任何特性的嵌套类（见 AquaMai.Core/Startup.cs）。
-    /// </remarks>
-    [HarmonyPatch]
-    public static class NproLedPatches
-    {
-        private static readonly FieldInfo ControlBoardField = AccessTools.Field(typeof(Bd15070_4Control), "_board");
-        private static readonly ConcurrentDictionary<BoardCtrlBase, int> boardCtrlPlayers = new();
-
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(Bd15070_4Control), MethodType.Constructor, typeof(string), typeof(int))]
-        public static void PostControlConstructor(Bd15070_4Control __instance, int index)
-        {
-            if (index < 0 || index > 1) return;
-            if (ControlBoardField?.GetValue(__instance) is BoardBase board && board.GetCtrlBase() is { } ctrl)
-            {
-                boardCtrlPlayers[ctrl] = index;
-            }
-        }
-
-        [HarmonyPrefix]
-        [HarmonyPatch(typeof(BoardCtrlBase), nameof(BoardCtrlBase.SendForceCommand))]
-        public static bool PreSendForceCommand(BoardCtrlBase __instance, CommandBase cmd)
-        {
-            if (!boardCtrlPlayers.TryGetValue(__instance, out var p)) return true;
-            if (deviceKind[p] != DeviceKind.Npro) return true;
-
-            var npro = Volatile.Read(ref nproDevice[p]);
-            if (npro != null && cmd != null)
-            {
-                npro.SendLedPacket(cmd.GetReq());
-            }
-
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// NPro 顶灯（Billboard）接管：游戏通过 JVS PWM（IO.Jvs.JvsOutputPwm.Set）驱动顶灯，
-    /// 拦截后经 NPro GAME 管道 0x3A 扩展命令转发。返回 void，不阻断原生 JVS 输出（兼容混用 1P/2P）。
-    /// </summary>
-    [HarmonyPatch]
-    public static class NproTopLedPatch
-    {
-        public static MethodBase TargetMethod() =>
-            typeof(IO.Jvs).GetNestedType("JvsOutputPwm", BindingFlags.NonPublic | BindingFlags.Public)
-                ?.GetMethod("Set", new[] { typeof(byte), typeof(Color32), typeof(bool) });
-
-        public static void Prefix(byte index, Color32 color)
-        {
-            if (index >= 2) return;
-            Volatile.Write(ref lastTopLedRgb[index], (color.r << 16) | (color.g << 8) | color.b);
-            if (deviceKind[index] != DeviceKind.Npro) return;
-
-            Volatile.Read(ref nproDevice[index])?.SetTopLedColor(color.r, color.g, color.b);
         }
     }
 }
