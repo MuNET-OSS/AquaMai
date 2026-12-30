@@ -19,6 +19,7 @@
   - GameSystem.PdxTouch
   - Tweaks.ResetTouch
   - UX.CustomFnToKeyboard
+  - Fancy.KeyCommand
 
 输入设置:
   - GameSystem.KeyMap
@@ -109,6 +110,7 @@
   - Utils.InstantQuit
   - GameSystem.StartupDirectToGame
   - Fancy.Triggers
+  - Fancy.KeyCommand
 
 过新过热（实验性）:
   - Fancy.SetFade

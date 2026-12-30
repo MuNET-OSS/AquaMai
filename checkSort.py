@@ -25,6 +25,9 @@ def load_toml_sections(toml_path: Path) -> set[str]:
                 # 去掉注释符号
                 if line.startswith("#"):
                     line = line[1:]
+                # 跳过 TOML 结构体数组 [[Section.Entry]]，只匹配顶级 [Section]
+                if line.startswith("[[") and line.endswith("]]"):
+                    continue
                 # 提取 Section 名称
                 if line.startswith("[") and line.endswith("]"):
                     section = line[1:-1]
