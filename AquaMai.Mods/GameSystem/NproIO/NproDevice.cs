@@ -1,17 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using AquaMai.Config.Types;
+using AquaMai.Mods.GameSystem.Lib;
 using Comio;
 using MelonLoader;
-using AquaMai.Mods.GameSystem.Lib;
 
-namespace AquaMai.Mods.GameSystem.AdxHidInput;
+namespace AquaMai.Mods.GameSystem.NproIO;
 
 /// <summary>
 /// NPro 自定义固件的 GAME 管道设备（WinUSB）。
-///
-/// 与 ADX/IO4 的 HID 方案并列，由 <see cref="AdxHidInput"/> 统一调度，
-/// 因此对一个玩家槽位来说"要么 HID，要么 WinUSB"，上层输入逻辑不变。
 ///
 /// 两个方向：
 ///  - 上行：8 字节输入报告（touch[6] + buttons + ext_buttons），
@@ -19,6 +17,7 @@ namespace AquaMai.Mods.GameSystem.AdxHidInput;
 ///  - 下行：从 BoardCtrlBase.SendForceCommand 抓取 IoCtrl 已组好的原始 SEGA 灯板包并原样转发，fade 交给板子插值，
 ///    因此与真机行为一致；并通过 0x3A 扩展命令同步顶灯（Billboard）RGB；
 ///    静止时用 GetBoardStatus(0xF1) 保活，避免固件 LED_CONTROL_TIMEOUT_MS(5s) 超时后回落到 idle 灯效。
+///  - 控制通道：通过 EP0 Vendor Control Transfer 读取固件保存的侧键映射配置。
 /// </summary>
 public sealed class NproDevice : IDisposable
 {
@@ -38,6 +37,11 @@ public sealed class NproDevice : IDisposable
     private const byte CmdSetLedTop = 0x3A;
     private const byte CmdSetLedGsUpdate = 0x3C;
     private const byte CmdGetBoardStatus = 0xF1;
+
+    // EP0 Vendor Control Transfer（Device-to-Host | Vendor | Interface）
+    private const byte VendorReqTypeInInterface = 0xC1;
+    private const byte VendorReqGetExtButtonConfig = 0x10;
+    private const int ExtButtonConfigLength = 5;
 
     // 静止保活间隔：必须明显小于固件 5s 超时。
     private const int KeepAliveIntervalMs = 1000;
@@ -120,6 +124,32 @@ public sealed class NproDevice : IDisposable
         }
 
         return false;
+    }
+
+    /// <summary>通过 EP0 读取固件保存的 4 个硬件侧键功能映射。</summary>
+    public bool TryReadExtButtonMap(out IOKeyMap[] keyMap)
+    {
+        keyMap = null;
+        var device = Volatile.Read(ref _device);
+        if (device == null || !device.IsOpen) return false;
+
+        var buf = new byte[ExtButtonConfigLength];
+        if (!device.ControlTransfer(VendorReqTypeInInterface, VendorReqGetExtButtonConfig, 0, 0,
+                buf, 0, ExtButtonConfigLength, out var transferred) ||
+            transferred < ExtButtonConfigLength)
+        {
+            return false;
+        }
+
+        var result = new IOKeyMap[4];
+        for (var i = 0; i < result.Length; i++)
+        {
+            var raw = buf[1 + i];
+            result[i] = raw <= (byte)IOKeyMap.CustomFn4 ? (IOKeyMap)raw : IOKeyMap.None;
+        }
+
+        keyMap = result;
+        return true;
     }
 
     private void StartReadThread(WinUsbIo.Device device)

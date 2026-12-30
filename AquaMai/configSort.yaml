@@ -14,6 +14,7 @@
 
 控制器输入:
   - GameSystem.AdxHidInput
+  - GameSystem.NproIO
   - GameSystem.MaimollerIO
   - GameSystem.PdxTouch
   - Tweaks.ResetTouch
