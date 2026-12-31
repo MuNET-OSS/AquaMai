@@ -541,5 +541,50 @@ namespace AquaMai.Core.Resources {
                 return ResourceManager.GetString("UserGhostAchievement", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///     Looks up a localized string similar to Touch Delay.
+        /// </summary>
+        public static string TouchDelay {
+            get {
+                return ResourceManager.GetString("TouchDelay", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///     Looks up a localized string similar to Delay -.
+        /// </summary>
+        public static string TouchDelayDown {
+            get {
+                return ResourceManager.GetString("TouchDelayDown", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///     Looks up a localized string similar to Delay +.
+        /// </summary>
+        public static string TouchDelayUp {
+            get {
+                return ResourceManager.GetString("TouchDelayUp", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///     Looks up a localized string similar to Zero.
+        /// </summary>
+        public static string TouchDelayZero {
+            get {
+                return ResourceManager.GetString("TouchDelayZero", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///     Looks up a localized string similar to frames.
+        /// </summary>
+        public static string FrameUnit {
+            get {
+                return ResourceManager.GetString("FrameUnit", resourceCulture);
+            }
+        }
     }
 }

@@ -299,6 +299,23 @@ public class PracticeMode
         SetSpeed();
     }
 
+    public const int TouchDelayStepFrames = 1;
+
+    public static int TouchDelayFrames => TouchDelayQueue.GetExplicitDelayFrames(0);
+
+    public static void SetTouchDelay(int frames)
+    {
+        frames = Math.Max(0, frames);
+        TouchDelayQueue.SetExplicitDelayFrames(0, frames);
+        TouchDelayQueue.SetExplicitDelayFrames(1, frames);
+    }
+
+    public static void TouchDelayDown() => SetTouchDelay(TouchDelayFrames - TouchDelayStepFrames);
+
+    public static void TouchDelayUp() => SetTouchDelay(TouchDelayFrames + TouchDelayStepFrames);
+
+    public static void TouchDelayZero() => SetTouchDelay(0);
+
     public static void Seek(int addMsec)
     {
         // Debug feature 里面那个 timer 不能感知变速

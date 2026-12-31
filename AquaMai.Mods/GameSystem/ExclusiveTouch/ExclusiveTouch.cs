@@ -326,9 +326,11 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
         if (fingerId < 0 || fingerId >= 256) return;
         lock (touchLock)
         {
-            ApplyFinger(new TouchUpdate(x, y, fingerId, isPressed), Stopwatch.GetTimestamp());
+            var now = Stopwatch.GetTimestamp();
+            ApplyFinger(new TouchUpdate(x, y, fingerId, isPressed), now);
             var state = ComputeActiveMask();
             _touchLatch.Update(state);
+            TouchDelayQueue.OnRawTouchSnapshot(playerNo, state);
             if (ExclusiveTouchDiagnostics.Enabled)
             {
                 ExclusiveTouchDiagnostics.Log(
@@ -357,6 +359,7 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
 
             var state = ComputeActiveMask();
             _touchLatch.Update(state);
+            TouchDelayQueue.OnRawTouchSnapshot(playerNo, state);
             if (ExclusiveTouchDiagnostics.Enabled)
             {
                 ExclusiveTouchDiagnostics.Log(
@@ -410,6 +413,7 @@ public abstract class ExclusiveTouchBase(int playerNo, ushort vid, ushort pid, s
             }
             var state = ComputeActiveMask();
             _touchLatch.Update(state);
+            TouchDelayQueue.OnRawTouchSnapshot(playerNo, state);
             var result = _touchLatch.Read();
             if (diagnosticsEnabled && (timedOut != null || !_hasDiagnosticRead || result != _lastDiagnosticRead))
             {

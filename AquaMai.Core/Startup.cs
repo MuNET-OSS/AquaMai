@@ -205,6 +205,8 @@ public class Startup
         CollectWantedPatches(wantedPatches, typeof(NetPacketHook));
         CollectWantedPatches(wantedPatches, typeof(ErrorFrame));
         CollectWantedPatches(wantedPatches, typeof(AmDaemonReady));
+        CollectWantedPatches(wantedPatches, typeof(TouchDelayQueue));
+        CollectWantedPatches(wantedPatches, typeof(TouchDelayPacketPatch));
         // 使用时才 patch！不要添加这个
         // CollectWantedPatches(wantedPatches, typeof(GameSettingsManager));
         // CollectWantedPatches(wantedPatches, typeof(JvsSwitchHook));

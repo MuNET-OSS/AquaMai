@@ -190,4 +190,19 @@ Maybe the configuration file directory is read-only or other problems
 The local configuration file may not reflect the latest added options
 =====================================================================</value>
     </data>
+    <data name="TouchDelay" xml:space="preserve">
+        <value>Touch Delay</value>
+    </data>
+    <data name="TouchDelayDown" xml:space="preserve">
+        <value>Delay -</value>
+    </data>
+    <data name="TouchDelayUp" xml:space="preserve">
+        <value>Delay +</value>
+    </data>
+    <data name="TouchDelayZero" xml:space="preserve">
+        <value>Zero</value>
+    </data>
+    <data name="FrameUnit" xml:space="preserve">
+        <value>frames</value>
+    </data>
 </root>
