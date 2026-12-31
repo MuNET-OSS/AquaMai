@@ -132,8 +132,27 @@ public partial class Window
             var reqHeight = IsPortraitRotated ? Window.width : Window.height;
             var width = reqWidth == 0 ? Display.main.systemWidth : reqWidth;
             var height = reqHeight == 0 ? Display.main.systemHeight : reqHeight;
-            Screen.SetResolution(width, height, exclusiveFullscreen ? FullScreenMode.ExclusiveFullScreen : FullScreenMode.FullScreenWindow);
+            var refreshRate = exclusiveFullscreen ? GetPreferredRefreshRate(width, height) : 0;
+            Screen.SetResolution(width, height, exclusiveFullscreen ? FullScreenMode.ExclusiveFullScreen : FullScreenMode.FullScreenWindow, refreshRate);
         }
+    }
+
+    private static int GetPreferredRefreshRate(int width, int height)
+    {
+        // 独占全屏下传 0 会切到显示器最高刷新率，导致 VSync 跑在 120Hz 等非 60fps 帧率
+        const int targetRefreshRate = 60;
+        var resolutions = Screen.resolutions;
+        if (resolutions == null) return targetRefreshRate;
+
+        // Unity 2018.4 的 refreshRate 是整型，59.94Hz 会被截断为 59；直接传 60 匹配不到时会回退到最高刷新率
+        var has59 = false;
+        foreach (var res in resolutions)
+        {
+            if (res.width != width || res.height != height) continue;
+            if (res.refreshRate == targetRefreshRate) return targetRefreshRate;
+            if (res.refreshRate == 59) has59 = true;
+        }
+        return has59 ? 59 : targetRefreshRate;
     }
 
     public static void SetResizeable()
