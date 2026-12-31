@@ -118,6 +118,15 @@
     <data name="TouchPanelReset" xml:space="preserve">
         <value>触摸面板已重置</value>
     </data>
+    <data name="UtageChartSwitchHint" xml:space="preserve">
+        <value>按8号键切换1P谱面，按1号键切换2P谱面</value>
+    </data>
+    <data name="UtageChartSwitchedTo1P" xml:space="preserve">
+        <value>已切换到1P谱面</value>
+    </data>
+    <data name="UtageChartSwitchedTo2P" xml:space="preserve">
+        <value>已切换到2P谱面</value>
+    </data>
     <data name="UserGhostAchievement" xml:space="preserve">
         <value>友人对战目标: {0}</value>
     </data>

@@ -34,6 +34,7 @@ public enum SectionNameOrder
     Fix,
     GameSystem_Assets,
     GameSystem,
+    GameSystem_UtageChartSwitch,
     GameSettings,
     Tweaks,
     Tweaks_TimeSaving,
