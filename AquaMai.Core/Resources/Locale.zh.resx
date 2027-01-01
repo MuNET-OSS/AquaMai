@@ -182,4 +182,19 @@
 本地的配置文件可能无法反应最新添加的选项
 ================================================</value>
     </data>
+    <data name="TouchDelay" xml:space="preserve">
+        <value>触摸延迟</value>
+    </data>
+    <data name="TouchDelayDown" xml:space="preserve">
+        <value>延迟 -</value>
+    </data>
+    <data name="TouchDelayUp" xml:space="preserve">
+        <value>延迟 +</value>
+    </data>
+    <data name="TouchDelayZero" xml:space="preserve">
+        <value>清零</value>
+    </data>
+    <data name="FrameUnit" xml:space="preserve">
+        <value>帧</value>
+    </data>
 </root>

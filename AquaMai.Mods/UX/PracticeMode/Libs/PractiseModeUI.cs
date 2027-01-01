@@ -54,7 +54,7 @@ public class PracticeModeUI : MonoBehaviour
             GuiSizes.PlayerCenter - centerButtonWidth / 2 - sideButtonWidth - GuiSizes.Margin * 2,
             windowTop,
             centerButtonWidth + sideButtonWidth * 2 + GuiSizes.Margin * 4,
-            controlHeight * 4 + GuiSizes.Margin * 5
+            controlHeight * 5 + GuiSizes.Margin * 6
         ), "");
 
         GUI.Button(GetButtonRect(0, 0), Locale.SeekBackward);
@@ -85,6 +85,10 @@ public class PracticeModeUI : MonoBehaviour
 
         GUI.Label(GetButtonRect(0, 3), $"{TimeSpan.FromMilliseconds(PracticeMode.CurrentPlayMsec):mm\\:ss\\.fff}\n{TimeSpan.FromMilliseconds(NotesManager.Instance().getPlayFinalMsec()):mm\\:ss\\.fff}");
         GUI.Button(GetButtonRect(2, 3), $"保持流速\n{(PracticeMode.keepNoteSpeed ? "ON" : "OFF")}");
+
+        GUI.Button(GetButtonRect(0, 4), Locale.TouchDelayDown);
+        GUI.Button(GetButtonRect(1, 4), $"{Locale.TouchDelay} {PracticeMode.TouchDelayFrames} {Locale.FrameUnit}\n{Locale.TouchDelayZero}");
+        GUI.Button(GetButtonRect(2, 4), Locale.TouchDelayUp);
     }
 
     public void Update()
@@ -129,6 +133,18 @@ public class PracticeModeUI : MonoBehaviour
         {
             PracticeMode.keepNoteSpeed = !PracticeMode.keepNoteSpeed;
             PracticeMode.GameCtrlResetOptionSpeed();
+        }
+        else if (InputManager.GetTouchPanelAreaDown(InputManager.TouchPanelArea.D6))
+        {
+            PracticeMode.TouchDelayDown();
+        }
+        else if (InputManager.GetTouchPanelAreaDown(InputManager.TouchPanelArea.D4))
+        {
+            PracticeMode.TouchDelayUp();
+        }
+        else if (InputManager.GetTouchPanelAreaDown(InputManager.TouchPanelArea.D5))
+        {
+            PracticeMode.TouchDelayZero();
         }
         else if (
             InputManager.GetTouchPanelAreaDown(InputManager.TouchPanelArea.A1) ||

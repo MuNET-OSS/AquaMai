@@ -1,4 +1,5 @@
-﻿using AquaMai.Config.Attributes;
+﻿using System;
+using AquaMai.Config.Attributes;
 using AquaMai.Core.Attributes;
 using AquaMai.Core.Helpers;
 using HarmonyLib;
@@ -39,8 +40,8 @@ public class JudgeAdjust
 
     [ConfigEntry(
         name: "触摸延迟",
-        en: "Increase touch delay.",
-        zh: "增加触摸延迟（不建议使用）")]
+        en: "Increase touch delay. Unit: frames.",
+        zh: "增加触摸延迟（单位：帧；不建议使用）")]
     public static readonly uint touchDelay = 0;
 
     private static int ResolvePlayerIndex(UserOption __instance)
@@ -106,7 +107,7 @@ public class JudgeAdjust
     public static void OnAfterPatch()
     {
         if (touchDelay <= 0) return;
-        TouchDelayQueue.AddDelay(0, touchDelay);
-        TouchDelayQueue.AddDelay(1, touchDelay);
+        TouchDelayQueue.AddExplicitDelayFrames(0, (int)Math.Min(touchDelay, int.MaxValue));
+        TouchDelayQueue.AddExplicitDelayFrames(1, (int)Math.Min(touchDelay, int.MaxValue));
     }
 }
